@@ -1,0 +1,31 @@
+{
+  "name": "آواک — تبدیل گفتار به متن آفلاین",
+  "short_name": "آواک",
+  "description": "تبدیل گفتار و فایل‌های صوتی و ویدیویی به متن به‌صورت آفلاین و آنلاین با همگام‌سازی صوت و متن",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f1117",
+  "theme_color": "#3b82f6",
+  "dir": "rtl",
+  "lang": "fa",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
