@@ -2,8 +2,18 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.2";
+  const VERSION = "1.0.3";
   const RELEASES = [
+    {
+      version: "1.0.3",
+      date: "2026-12-22",
+      title: "پلیر ویدئو با زیرنویس هوشمند زنده",
+      changes: [
+        "افزوده‌شدن پلیر ویدئو در بخش تبدیل فایل",
+        "تولید زیرنویس زمان‌بندی‌شده از صدای ویدئوی در حال پخش با موتور API انتخاب‌شده",
+        "نمایش زیرنویس روی تصویر ویدئو و هماهنگی با زمان پخش و توقف"
+      ]
+    },
     {
       version: "1.0.2",
       date: "2026-12-22",
