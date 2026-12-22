@@ -2,7 +2,8 @@
   if (window.AvakWebCore && window.AvakWebCore.version === "1.0.4") return;
 
   const TARGET_SAMPLE_RATE = 16000;
-  const DB_NAME = "avak-eitaa-assets";
+  const DB_NAME = "avak-eitaa-offline-models";
+  const LEGACY_DB_NAME = "avak-eitaa-assets";
   const DB_VERSION = 1;
   const STORE_NAME = "assets";
   const REPO_RAW = "https://raw.githubusercontent.com/dkaraush/tinyasr/main";
@@ -300,9 +301,9 @@
   }
 
   class WebModelManager {
-    openDb() {
+    openDb(name = DB_NAME) {
       return new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        const req = indexedDB.open(name, DB_VERSION);
         req.onupgradeneeded = () => {
           if (!req.result.objectStoreNames.contains(STORE_NAME)) {
             req.result.createObjectStore(STORE_NAME, { keyPath: "id" });
@@ -312,8 +313,8 @@
         req.onerror = () => reject(req.error);
       });
     }
-    async getRecord(id) {
-      const db = await this.openDb();
+    async getRecordFrom(name, id) {
+      const db = await this.openDb(name);
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, "readonly");
         const req = tx.objectStore(STORE_NAME).get(id);
@@ -321,11 +322,32 @@
         req.onerror = () => { db.close(); reject(req.error); };
       });
     }
+    async getRecord(id) {
+      const primary = await this.getRecordFrom(DB_NAME, id).catch(() => null);
+      if (primary && primary.data) return primary;
+      const legacy = await this.getRecordFrom(LEGACY_DB_NAME, id).catch(() => null);
+      if (legacy && legacy.data) {
+        await this.saveRecord({
+          id,
+          sizeBytes: legacy.data.byteLength || 0,
+          savedAt: Date.now(),
+          data: legacy.data,
+        }).catch(() => {});
+        return legacy;
+      }
+      return null;
+    }
     async saveRecord(record) {
-      const db = await this.openDb();
+      const normalized = {
+        id: record.id,
+        sizeBytes: record.sizeBytes || (record.data ? record.data.byteLength : 0),
+        savedAt: record.savedAt || Date.now(),
+        data: record.data,
+      };
+      const db = await this.openDb(DB_NAME);
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, "readwrite");
-        tx.objectStore(STORE_NAME).put(record);
+        tx.objectStore(STORE_NAME).put(normalized);
         tx.oncomplete = () => { db.close(); resolve(); };
         tx.onerror = () => { db.close(); reject(tx.error); };
       });

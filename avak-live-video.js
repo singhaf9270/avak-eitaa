@@ -924,6 +924,7 @@
 
   async function mount(file) {
     if (!isVideoFile(file)) return;
+    if (currentFile === file && root && document.body.contains(root)) return;
     await cleanup();
     currentFile = file;
 
@@ -1022,21 +1023,6 @@
         </div>
       </div>
 
-      <div class="av-support-banner">
-        <div class="av-support-info">
-          <div class="av-support-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-          </div>
-          <div class="av-support-text">
-            <strong>${escapeHtml(t.supportTitle)}</strong>
-            <span>${escapeHtml(t.supportDesc)}</span>
-          </div>
-        </div>
-        <a class="av-support-btn" href="${CHANNEL_SUPPORT_URL}" target="_blank" rel="noopener noreferrer">
-          <span>${escapeHtml(t.supportBtn)}</span>
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-        </a>
-      </div>
     `;
 
     attachRootToDom();
@@ -1182,7 +1168,17 @@
     });
   }
 
-  // Global capture-phase file detection (survives React dynamic re-mounts)
+  // Direct bridge from main app (covers both file picker and stored media from Storage tab)
+  window.addEventListener("avak:file-selected", (e) => {
+    const f = e && e.detail && e.detail.file;
+    if (f && isVideoFile(f)) {
+      setTimeout(() => mount(f), 40);
+    } else if (f) {
+      cleanup();
+    }
+  });
+
+    // Global capture-phase file detection (survives React dynamic re-mounts)
   document.addEventListener("change", (e) => {
     const target = e.target;
     if (target && target.tagName === "INPUT" && target.type === "file") {

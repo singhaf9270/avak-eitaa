@@ -86,8 +86,8 @@ html[lang="fa"] {
   margin: 18px 0;
   padding: 16px;
   border-radius: var(--av-radius-lg);
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.24));
-  background: var(--av-card-bg, rgba(100, 116, 139, 0.06));
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.24));
+  background: var(--card, #ffffff);
   box-shadow: var(--av-shadow-soft);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -144,12 +144,12 @@ html[lang="fa"] {
 .av-lv-titles strong {
   font-size: 14px;
   font-weight: 800;
-  color: var(--av-text, inherit);
+  color: var(--text, inherit);
 }
 
 .av-lv-filename {
   font-size: 11px;
-  color: var(--av-muted, #94a3b8);
+  color: var(--muted, #64748b);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -171,9 +171,9 @@ html[lang="fa"] {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  background: var(--av-soft-bg, rgba(148, 163, 184, 0.14));
-  color: var(--av-muted, #94a3b8);
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.18));
+  background: var(--surface, rgba(148, 163, 184, 0.14));
+  color: var(--muted, #64748b);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.18));
 }
 
 .av-lv-dot {
@@ -232,9 +232,9 @@ html[lang="fa"] {
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.22));
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.22));
   background: transparent;
-  color: var(--av-muted, #94a3b8);
+  color: var(--muted, #64748b);
   cursor: pointer;
   display: grid;
   place-items: center;
@@ -403,7 +403,7 @@ html[lang="fa"] {
   flex: 1;
   height: 7px;
   border-radius: 999px;
-  background: var(--av-soft-bg, rgba(148, 163, 184, 0.18));
+  background: var(--surface, rgba(148, 163, 184, 0.18));
   overflow: hidden;
 }
 .av-lv-progress-fill {
@@ -416,7 +416,7 @@ html[lang="fa"] {
 .av-lv-progress-text {
   font-size: 11px;
   font-weight: 600;
-  color: var(--av-muted, #94a3b8);
+  color: var(--muted, #64748b);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -480,9 +480,9 @@ html[lang="fa"] {
   font-size: 12px;
   font-weight: 600;
   font-family: inherit;
-  color: var(--av-text, inherit);
-  background: var(--av-soft-bg, rgba(148, 163, 184, 0.14));
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.24));
+  color: var(--text, inherit);
+  background: var(--surface, rgba(148, 163, 184, 0.14));
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.24));
   cursor: pointer;
   transition: var(--av-transition);
 }
@@ -503,9 +503,9 @@ html[lang="fa"] {
   min-width: 34px;
   padding: 0 9px;
   border-radius: 10px;
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.22));
-  background: var(--av-soft-bg, rgba(148, 163, 184, 0.1));
-  color: var(--av-text, inherit);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.22));
+  background: var(--surface, rgba(148, 163, 184, 0.1));
+  color: var(--text, inherit);
   font-size: 12px;
   font-weight: 700;
   font-family: inherit;
@@ -526,7 +526,7 @@ html[lang="fa"] {
   margin-top: 8px;
   font-size: 12px;
   line-height: 1.7;
-  color: var(--av-muted, #94a3b8);
+  color: var(--muted, #64748b);
 }
 .av-live-video-hint:empty {
   display: none;
@@ -543,8 +543,8 @@ html[lang="fa"] {
 .av-lv-transcript {
   margin-top: 14px;
   border-radius: var(--av-radius-md);
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.2));
-  background: var(--av-soft-bg, rgba(15, 23, 42, 0.04));
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  background: var(--surface, rgba(15, 23, 42, 0.04));
   overflow: hidden;
 }
 
@@ -555,7 +555,7 @@ html[lang="fa"] {
   gap: 10px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--av-border, rgba(148, 163, 184, 0.16));
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.16));
 }
 
 .av-lv-transcript-title {
@@ -589,9 +589,9 @@ html[lang="fa"] {
 .av-lv-mini-btn {
   padding: 5px 10px;
   border-radius: 8px;
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.22));
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.22));
   background: transparent;
-  color: var(--av-text, inherit);
+  color: var(--text, inherit);
   font-size: 11.5px;
   font-weight: 600;
   font-family: inherit;
@@ -618,7 +618,7 @@ html[lang="fa"] {
   text-align: center;
   font-size: 12px;
   line-height: 1.8;
-  color: var(--av-muted, #94a3b8);
+  color: var(--muted, #64748b);
 }
 
 .av-tr-row {
@@ -631,7 +631,7 @@ html[lang="fa"] {
   border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--av-text, inherit);
+  color: var(--text, inherit);
   font-family: inherit;
   font-size: 13px;
   line-height: 1.75;
@@ -660,8 +660,8 @@ html[lang="fa"] {
   font-variant-numeric: tabular-nums;
   padding: 2px 7px;
   border-radius: 6px;
-  background: var(--av-soft-bg, rgba(148, 163, 184, 0.18));
-  color: var(--av-muted, #94a3b8);
+  background: var(--surface, rgba(148, 163, 184, 0.18));
+  color: var(--muted, #64748b);
   margin-top: 2px;
 }
 .av-tr-row.is-current .av-tr-time {
@@ -734,7 +734,7 @@ html[lang="fa"] {
 .av-support-text span {
   font-size: 11.5px;
   line-height: 1.65;
-  color: var(--av-muted, #94a3b8);
+  color: var(--muted, #64748b);
 }
 .av-support-btn {
   display: inline-flex;
@@ -766,7 +766,7 @@ html[dir="rtl"] .av-support-btn svg {
 .av-release-history {
   margin-top: 24px;
   padding-top: 18px;
-  border-top: 1px solid var(--av-border, rgba(148, 163, 184, 0.2));
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.2));
 }
 
 .av-release-heading {
@@ -781,7 +781,7 @@ html[dir="rtl"] .av-support-btn svg {
   margin: 0;
   font-size: 15px;
   font-weight: 800;
-  color: var(--av-text, inherit);
+  color: var(--text, inherit);
 }
 
 .av-release-current {
@@ -803,8 +803,8 @@ html[dir="rtl"] .av-support-btn svg {
 .av-release-item {
   padding: 13px 15px;
   border-radius: var(--av-radius-md);
-  border: 1px solid var(--av-border, rgba(148, 163, 184, 0.18));
-  background: var(--av-soft-bg, rgba(148, 163, 184, 0.06));
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+  background: var(--surface, rgba(148, 163, 184, 0.06));
   transition: border-color var(--av-transition);
 }
 
@@ -833,8 +833,8 @@ html[dir="rtl"] .av-support-btn svg {
   font-weight: 800;
   padding: 2px 8px;
   border-radius: 7px;
-  background: var(--av-soft-bg, rgba(148, 163, 184, 0.18));
-  color: var(--av-text, inherit);
+  background: var(--surface, rgba(148, 163, 184, 0.18));
+  color: var(--text, inherit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -850,7 +850,7 @@ html[dir="rtl"] .av-support-btn svg {
 
 .av-release-item time {
   font-size: 11px;
-  color: var(--av-muted, #94a3b8);
+  color: var(--muted, #64748b);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -860,7 +860,7 @@ html[dir="rtl"] .av-support-btn svg {
   padding-inline-start: 20px;
   font-size: 12px;
   line-height: 1.95;
-  color: var(--av-muted, inherit);
+  color: var(--muted, #64748b);
 }
 
 /* Responsive adjustments */
