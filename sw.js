@@ -1,5 +1,5 @@
-const CACHE_NAME = "avak-eitaa-pro-shell-v7";
-const CORE_SHELL = ["./", "./index.html", "./manifest.json", "./icon.png", "./icon-192.png", "./avak-video-subtitles.js"];
+const CACHE_NAME = "avak-eitaa-pro-shell-v8";
+const CORE_SHELL = ["./", "./index.html", "./manifest.json", "./icon.png", "./icon-192.png", "./avak-video-subtitles.js", "./avak-version.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
