@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.4.2") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.4.3") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -147,7 +147,7 @@
   `;
 
   const WORKER_SCRIPT = `
-    let x = null, M = 0, S = 0, pcmPtr = 0, pcmCap = 0;
+    let x = null, M = 0, S = 0, pcmPtr = 0, pcmCap = 0, currentGen = 0;
     const BEAM = 1;
     const decoder = new TextDecoder("utf-8");
     const encoder = new TextEncoder();
@@ -201,20 +201,32 @@
         } else if (e.type === "replace") {
           out.push({ type: "replace", text: wordsToText(e.words != null ? e.words : e.text) });
         } else if (e.type === "partial") {
+          const openText = wordsToText(e.open);
+          const tailText = wordsToText(e.tail);
           const text = e.text != null
             ? wordsToText(e.text)
-            : [wordsToText(e.open), wordsToText(e.tail)].filter(Boolean).join(" ").trim();
-          out.push({ type: "partial", text });
+            : [openText, tailText].filter(Boolean).join(" ").trim();
+          out.push({ type: "partial", text, stableText: openText || "" });
         }
       }
       return out;
+    }
+
+    function openFreshSession(lang, gen) {
+      if (!M) throw new Error("Model not loaded");
+      if (S) { x.tinyasr_session_free(S); S = 0; }
+      currentGen = gen || 0;
+      const l = putStr(lang || "fa");
+      S = x.tinyasr_session_new(M, l[0], 0, x.tinyasr_clock(), BEAM, 0);
+      free(l);
+      if (!S) throw new Error("tinyasr_session_new failed");
     }
 
     self.onmessage = (msg) => {
       const m = msg.data;
       try {
         if (m.type === "load") {
-          pcmPtr = 0; pcmCap = 0;
+          pcmPtr = 0; pcmCap = 0; currentGen = 0;
           const mod = new WebAssembly.Module(m.wasm);
           x = new WebAssembly.Instance(mod, { env: { now: () => performance.now() / 1000 } }).exports;
           const a = put(new Uint8Array(m.model));
@@ -226,30 +238,31 @@
           x.tinyasr_dealloc(err, 256);
           if (!M) throw new Error(errMsg || "tinyasr_load failed");
           postMessage({ type: "loaded" });
-        } else if (m.type === "start") {
-          if (!M) throw new Error("Model not loaded");
-          if (S) { x.tinyasr_session_free(S); S = 0; }
-          const l = putStr(m.lang || "fa");
-          S = x.tinyasr_session_new(M, l[0], 0, x.tinyasr_clock(), BEAM, 0);
-          free(l);
-          if (!S) throw new Error("tinyasr_session_new failed");
-          postMessage({ type: "started" });
+        } else if (m.type === "start" || m.type === "reset") {
+          openFreshSession(m.lang, m.gen);
+          postMessage({ type: "started", gen: currentGen });
         } else if (m.type === "push") {
-          if (!S) return postMessage({ type: "pushed", events: [] });
+          if (!S || (m.gen != null && m.gen !== currentGen)) {
+            postMessage({ type: "pushed", events: [], gen: m.gen });
+            return;
+          }
           const pcm = m.pcm;
           const jsonStr = withPcm(pcm, (p) => str(x.tinyasr_session_push(S, p, pcm.length)));
-          postMessage({ type: "pushed", events: parseEvents(jsonStr) });
+          postMessage({ type: "pushed", events: parseEvents(jsonStr), gen: currentGen });
         } else if (m.type === "stop") {
           let events = [];
+          const gen = m.gen != null ? m.gen : currentGen;
           if (S) {
-            events = parseEvents(str(x.tinyasr_session_finish(S)));
+            if (!m.abort && (m.gen == null || m.gen === currentGen)) {
+              events = parseEvents(str(x.tinyasr_session_finish(S)));
+            }
             x.tinyasr_session_free(S);
             S = 0;
           }
-          postMessage({ type: "stopped", events });
+          postMessage({ type: "stopped", events, gen });
         }
       } catch (err) {
-        postMessage({ type: "error", message: err instanceof Error ? err.message : String(err) });
+        postMessage({ type: "error", message: err instanceof Error ? err.message : String(err), gen: m.gen });
       }
     };
   `;
@@ -548,11 +561,9 @@
   }
 
   /**
-   * Primary zero-interference video audio feeder.
-   * Decodes the local video File's audio track into 16kHz mono PCM once and streams
-   * slices synced to video.currentTime (+0.35s lookahead) WITHOUT ever attaching
-   * Web Audio to the visible <video> element — guaranteeing 100% smooth, glitch-free
-   * native video/audio playback across Firefox, Safari, Chrome, and mobile WebViews.
+   * Zero-interference video audio feeder.
+   * Decodes local video audio once to 16kHz mono PCM and feeds small 0.25s slices
+   * synced to video.currentTime without touching the <video> audio graph.
    */
   class WebDecodedAudioFeeder {
     constructor(mediaEl, file) {
@@ -562,8 +573,9 @@
       this.durationSec = 0;
       this.timer = null;
       this.active = false;
+      this.pausedBySeek = false;
       this.fedSec = 0;
-      this.lookaheadSec = 0.35;
+      this.lookaheadSec = 0.28;
       this.onChunk = null;
       this.onLevel = null;
       this.onResync = null;
@@ -571,8 +583,8 @@
 
     static canDecode(file, mediaEl) {
       if (!file) return false;
-      const MAX_BYTES = 140 * 1024 * 1024;
-      const MAX_DUR = 2400;
+      const MAX_BYTES = 65 * 1024 * 1024;
+      const MAX_DUR = 900;
       if (file.size && file.size > MAX_BYTES) return false;
       const dur = mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : 0;
       if (dur > MAX_DUR) return false;
@@ -584,13 +596,17 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) throw new Error("Web Audio unavailable");
 
-      const ab = await this.file.arrayBuffer();
+      let ab = await this.file.arrayBuffer();
       const ctx = new AudioCtx({ latencyHint: "playback" });
       try {
         const audioBuf = await new Promise((resolve, reject) => {
-          const p = ctx.decodeAudioData(ab, resolve, reject);
-          if (p && typeof p.then === "function") p.then(resolve, reject);
+          const timeout = setTimeout(() => reject(new Error("decodeAudioData timeout")), 10000);
+          const done = (res) => { clearTimeout(timeout); resolve(res); };
+          const fail = (err) => { clearTimeout(timeout); reject(err); };
+          const p = ctx.decodeAudioData(ab, done, fail);
+          if (p && typeof p.then === "function") p.then(done, fail);
         });
+        ab = null;
 
         const srcRate = audioBuf.sampleRate || TARGET_SAMPLE_RATE;
         const srcLen = audioBuf.length;
@@ -603,7 +619,7 @@
         const channels = [];
         for (let c = 0; c < numCh; c++) channels.push(audioBuf.getChannelData(c));
         const invCh = 1 / numCh;
-        const yieldEvery = 480000;
+        const yieldEvery = 120000;
 
         if (Math.abs(ratio - 1) < 0.001) {
           for (let i = 0; i < outLen; i++) {
@@ -629,6 +645,7 @@
         }
         this.mono = out;
       } finally {
+        ab = null;
         await ctx.close().catch(() => {});
       }
     }
@@ -637,17 +654,28 @@
       this.fedSec = Math.max(0, Math.min(this.durationSec || 0, Number(sec) || 0));
     }
 
+    pauseFeeding() {
+      this.pausedBySeek = true;
+      this.onLevel?.(0);
+    }
+
+    resumeFeeding(sec) {
+      if (sec != null) this.syncTo(sec);
+      this.pausedBySeek = false;
+    }
+
     async start(onChunk, onLevel, onResync) {
       this.stop();
       await this.prepare();
       this.onChunk = onChunk;
       this.onLevel = onLevel;
       this.onResync = onResync;
+      this.pausedBySeek = false;
       this.syncTo(this.mediaEl ? (this.mediaEl.currentTime || 0) : 0);
       this.active = true;
 
       const tick = () => {
-        if (!this.active || !this.mono || !this.mediaEl) return;
+        if (!this.active || this.pausedBySeek || !this.mono || !this.mediaEl) return;
         if (this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) {
           this.onLevel?.(0);
           return;
@@ -655,7 +683,8 @@
         const cur = this.mediaEl.currentTime || 0;
         const target = Math.min(this.durationSec, cur + this.lookaheadSec);
 
-        if (cur < this.fedSec - 0.65 || cur > this.fedSec + 2.5) {
+        // Large unexpected jump not handled by seek events
+        if (cur < this.fedSec - 0.85 || cur > this.fedSec + 2.4) {
           this.fedSec = Math.max(0, cur);
           this.onResync?.(this.fedSec);
           return;
@@ -664,7 +693,8 @@
         const delta = target - this.fedSec;
         if (delta < 0.14) return;
 
-        const endSec = Math.min(target, this.fedSec + 0.6);
+        // Keep slices compact (~0.28s max) so worker never blocks > 40ms
+        const endSec = Math.min(target, this.fedSec + 0.28);
         const startIdx = Math.max(0, Math.floor(this.fedSec * TARGET_SAMPLE_RATE));
         const endIdx = Math.min(this.mono.length, Math.floor(endSec * TARGET_SAMPLE_RATE));
         this.fedSec = endSec;
@@ -678,11 +708,12 @@
       };
 
       tick();
-      this.timer = setInterval(tick, 180);
+      this.timer = setInterval(tick, 150);
     }
 
     stop() {
       this.active = false;
+      this.pausedBySeek = false;
       if (this.timer) {
         clearInterval(this.timer);
         this.timer = null;
@@ -698,9 +729,7 @@
   }
 
   /**
-   * Fallback live audio tap for very large (>140MB / >40m) or undecodable containers.
-   * Uses non-invasive captureStream() on Chromium, and playback-buffered Web Audio
-   * (avoiding interactive-latency underruns & Firefox AudioWorklet dropouts) elsewhere.
+   * Fallback live audio tap for very large (>65MB / >15m) or undecodable containers.
    */
   class WebMediaAudioTap {
     constructor(mediaEl) {
@@ -711,6 +740,7 @@
       this.capCtx = null;
       this.capSrc = null;
       this.active = false;
+      this.pausedBySeek = false;
     }
 
     static ensureGraph(mediaEl) {
@@ -741,19 +771,21 @@
       }
     }
 
+    pauseFeeding() { this.pausedBySeek = true; }
+    resumeFeeding() { this.pausedBySeek = false; }
+
     async start(onChunk, onLevel) {
       this.stop();
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) throw new Error("Web Audio API در این مرورگر پشتیبانی نمی‌شود.");
 
       const emit = (chunk) => {
-        if (!this.active || !this.mediaEl || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
+        if (!this.active || this.pausedBySeek || !this.mediaEl || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
         const rms = computeRms(chunk);
         if (onLevel) onLevel(rms);
         onChunk(chunk, rms);
       };
 
-      // Chromium non-invasive captureStream (does NOT hijack <video> playback audio)
       if (typeof this.mediaEl.captureStream === "function") {
         try {
           const stream = this.mediaEl.captureStream();
@@ -768,7 +800,7 @@
             silentGain.gain.value = 0;
             const down = createFallbackDownsampler(ctx.sampleRate, TARGET_SAMPLE_RATE, 2048, emit);
             proc.onaudioprocess = (e) => {
-              if (!this.active || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
+              if (!this.active || this.pausedBySeek || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
               const ch0 = e.inputBuffer.getChannelData(0);
               const ch1 = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : null;
               down(ch0, ch1);
@@ -780,13 +812,13 @@
             this.capSrc = src;
             this.node = proc;
             this.silentGain = silentGain;
+            this.pausedBySeek = false;
             this.active = true;
             return;
           }
         } catch (_) {}
       }
 
-      // Playback-buffered MediaElementSource fallback (large ScriptProcessor buffer avoids glitches)
       const graph = WebMediaAudioTap.ensureGraph(this.mediaEl);
       const { ctx, source } = graph;
       if (ctx.state === "suspended") await ctx.resume();
@@ -799,7 +831,7 @@
       const proc = ctx.createScriptProcessor(8192, 2, 1);
       const down = createFallbackDownsampler(ctx.sampleRate, TARGET_SAMPLE_RATE, 2048, emit);
       proc.onaudioprocess = (e) => {
-        if (!this.active || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
+        if (!this.active || this.pausedBySeek || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
         const ch0 = e.inputBuffer.getChannelData(0);
         const ch1 = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : null;
         down(ch0, ch1);
@@ -812,11 +844,13 @@
       this.tapGain = tapGain;
       this.node = proc;
       this.silentGain = silentGain;
+      this.pausedBySeek = false;
       this.active = true;
     }
 
     stop() {
       this.active = false;
+      this.pausedBySeek = false;
       const g = this.mediaEl && this.mediaEl.__avakAudioGraph;
       if (g && g.source && this.tapGain) {
         try { g.source.disconnect(this.tapGain); } catch {}
@@ -845,107 +879,235 @@
     }
   }
 
+  /**
+   * Hang-proof WebTinyAsr wrapper:
+   * - Single-in-flight main-thread queue (worker NEVER builds up stale backlog!)
+   * - Session generation tagging (stale results after seek are dropped cleanly)
+   * - Instant reset (<1ms, skips slow session_finish on seek)
+   * - 6.5s watchdog that auto-recovers if WASM ever stalls
+   */
   class WebTinyAsr {
     constructor() {
       this.worker = null;
       this.workerUrl = null;
       this.onEvent = null;
       this.loadedKey = "";
-      this.inFlight = 0;
-      this.maxInFlight = 16;
+      this._bundleBackup = null;
+      this._lastLang = "fa";
+      this.sessionGen = 0;
+      this.isPushing = false;
+      this.pendingQueue = [];
+      this.pendingSamples = 0;
+      this.maxPendingSamples = TARGET_SAMPLE_RATE * 1.1; // ~1.1s max queue
+      this.watchdogTimer = null;
+      this._recovering = false;
       this._stopResolvers = [];
       this._startResolvers = [];
+    }
+
+    clearPending() {
+      this.pendingQueue.length = 0;
+      this.pendingSamples = 0;
+    }
+
+    _armWatchdog() {
+      this._clearWatchdog();
+      this.watchdogTimer = setTimeout(() => {
+        if (!this.worker || this._recovering) return;
+        this._recoverWorker();
+      }, 6500);
+    }
+
+    _clearWatchdog() {
+      if (this.watchdogTimer) {
+        clearTimeout(this.watchdogTimer);
+        this.watchdogTimer = null;
+      }
+    }
+
+    async _recoverWorker() {
+      if (this._recovering || !this._bundleBackup) return;
+      this._recovering = true;
+      const savedBundle = this._bundleBackup;
+      const savedLang = this._lastLang;
+      const savedCb = this.onEvent;
+      try {
+        this.dispose();
+        this.onEvent = savedCb;
+        await this.load(savedBundle);
+        await this.start(savedLang);
+      } catch (err) {
+        this.onEvent?.({ type: "error", message: err instanceof Error ? err.message : String(err) });
+      } finally {
+        this._recovering = false;
+      }
     }
 
     async load({ wasm, model, vad, key }) {
       if (this.worker && this.loadedKey === key) return;
       this.dispose();
+      // Keep an un-transferred copy so watchdog can cleanly recover if ever needed
+      this._bundleBackup = {
+        wasm: cloneBuffer(wasm),
+        model: cloneBuffer(model),
+        vad: cloneBuffer(vad),
+        key,
+      };
       const blob = new Blob([WORKER_SCRIPT], { type: "application/javascript" });
       this.workerUrl = URL.createObjectURL(blob);
       this.worker = new Worker(this.workerUrl);
 
-      const wasmBuf = cloneBuffer(wasm);
-      const modelBuf = cloneBuffer(model);
-      const vadBuf = cloneBuffer(vad);
+      const wasmBuf = cloneBuffer(this._bundleBackup.wasm);
+      const modelBuf = cloneBuffer(this._bundleBackup.model);
+      const vadBuf = cloneBuffer(this._bundleBackup.vad);
 
       await new Promise((resolve, reject) => {
+        const loadTimeout = setTimeout(() => reject(new Error("TinyASR load timed out")), 25000);
         this.worker.onmessage = (ev) => {
           const d = ev.data;
           if (d.type === "loaded") {
-            this.worker.onmessage = (e2) => {
-              const msg = e2.data;
-              if (msg.type === "pushed") {
-                this.inFlight = Math.max(0, this.inFlight - 1);
-                if (Array.isArray(msg.events)) {
-                  msg.events.forEach((item) => this.onEvent?.(item));
-                }
-              } else if (msg.type === "started") {
-                this.inFlight = 0;
-                const list = this._startResolvers.splice(0);
-                list.forEach((fn) => fn());
-              } else if (msg.type === "stopped") {
-                this.inFlight = 0;
-                if (Array.isArray(msg.events)) {
-                  msg.events.forEach((item) => this.onEvent?.(item));
-                }
-                const list = this._stopResolvers.splice(0);
-                list.forEach((fn) => fn());
-              } else if (msg.type === "error") {
-                this.inFlight = Math.max(0, this.inFlight - 1);
-                this.onEvent?.({ type: "error", message: msg.message });
-                const list = this._stopResolvers.splice(0);
-                list.forEach((fn) => fn());
-              }
-            };
+            clearTimeout(loadTimeout);
+            this.worker.onmessage = (e2) => this._handleWorkerMessage(e2.data);
             resolve();
           } else if (d.type === "error") {
+            clearTimeout(loadTimeout);
             reject(new Error(d.message));
           }
         };
-        this.worker.onerror = (err) => reject(new Error(err.message || "Worker error"));
+        this.worker.onerror = (err) => {
+          clearTimeout(loadTimeout);
+          reject(new Error(err.message || "Worker error"));
+        };
         this.worker.postMessage({ type: "load", wasm: wasmBuf, model: modelBuf, vad: vadBuf }, [wasmBuf, modelBuf, vadBuf]);
       });
       this.loadedKey = key;
     }
 
+    _handleWorkerMessage(msg) {
+      if (msg.type === "pushed") {
+        this.isPushing = false;
+        this._clearWatchdog();
+        if (msg.gen === this.sessionGen && Array.isArray(msg.events)) {
+          msg.events.forEach((item) => this.onEvent?.(item));
+        }
+        this._flushQueue();
+      } else if (msg.type === "started") {
+        this.isPushing = false;
+        this._clearWatchdog();
+        const list = this._startResolvers.splice(0);
+        list.forEach((fn) => fn());
+        this._flushQueue();
+      } else if (msg.type === "stopped") {
+        this.isPushing = false;
+        this._clearWatchdog();
+        if (msg.gen === this.sessionGen && Array.isArray(msg.events)) {
+          msg.events.forEach((item) => this.onEvent?.(item));
+        }
+        const list = this._stopResolvers.splice(0);
+        list.forEach((fn) => fn());
+      } else if (msg.type === "error") {
+        this.isPushing = false;
+        this._clearWatchdog();
+        if (msg.gen == null || msg.gen === this.sessionGen) {
+          this.onEvent?.({ type: "error", message: msg.message });
+        }
+        this._startResolvers.splice(0).forEach((fn) => fn());
+        this._stopResolvers.splice(0).forEach((fn) => fn());
+      }
+    }
+
     start(lang) {
       if (!this.worker) return Promise.resolve();
-      this.inFlight = 0;
-      const norm = normalizeLang(lang);
+      this.clearPending();
+      this.isPushing = false;
+      this._lastLang = lang || "fa";
+      this.sessionGen++;
+      const gen = this.sessionGen;
+      const norm = normalizeLang(this._lastLang);
       return new Promise((resolve) => {
-        const timer = setTimeout(resolve, 1000);
+        const timer = setTimeout(resolve, 1200);
         this._startResolvers.push(() => { clearTimeout(timer); resolve(); });
-        this.worker.postMessage({ type: "start", lang: norm });
+        this.worker.postMessage({ type: "start", lang: norm, gen });
+      });
+    }
+
+    resetInstant(lang) {
+      if (!this.worker) return Promise.resolve();
+      this.clearPending();
+      this._lastLang = lang || this._lastLang || "fa";
+      this.sessionGen++;
+      const gen = this.sessionGen;
+      const norm = normalizeLang(this._lastLang);
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          this.isPushing = false;
+          resolve();
+        }, 1200);
+        this._startResolvers.push(() => { clearTimeout(timer); resolve(); });
+        this.worker.postMessage({ type: "reset", lang: norm, gen });
       });
     }
 
     push(pcm) {
-      if (!this.worker || !pcm || !pcm.length) return false;
-      if (this.inFlight >= this.maxInFlight) {
-        return false;
-      }
-      this.inFlight++;
+      if (!this.worker || this._recovering || !pcm || !pcm.length) return false;
       const copy = pcm instanceof Float32Array ? pcm : Float32Array.from(pcm);
-      this.worker.postMessage({ type: "push", pcm: copy }, [copy.buffer]);
+      // Bound pending queue so stale audio NEVER builds up
+      while (this.pendingQueue.length > 0 && this.pendingSamples + copy.length > this.maxPendingSamples) {
+        const dropped = this.pendingQueue.shift();
+        this.pendingSamples -= dropped.length;
+      }
+      this.pendingQueue.push(copy);
+      this.pendingSamples += copy.length;
+      if (!this.isPushing) {
+        this._flushQueue();
+      }
       return true;
     }
 
-    stop() {
+    _flushQueue() {
+      if (!this.worker || this._recovering || this.isPushing || this.pendingQueue.length === 0) return;
+      let merged;
+      if (this.pendingQueue.length === 1) {
+        merged = this.pendingQueue.shift();
+      } else {
+        merged = new Float32Array(this.pendingSamples);
+        let off = 0;
+        for (const c of this.pendingQueue) {
+          merged.set(c, off);
+          off += c.length;
+        }
+        this.pendingQueue.length = 0;
+      }
+      this.pendingSamples = 0;
+      this.isPushing = true;
+      this._armWatchdog();
+      this.worker.postMessage({ type: "push", pcm: merged, gen: this.sessionGen }, [merged.buffer]);
+    }
+
+    stop(abort = false) {
+      this.clearPending();
       if (!this.worker) return Promise.resolve();
+      const gen = this.sessionGen;
+      if (abort) this.sessionGen++;
       return new Promise((resolve) => {
-        const timer = setTimeout(resolve, 1400);
+        const timer = setTimeout(() => {
+          this.isPushing = false;
+          resolve();
+        }, abort ? 400 : 1400);
         this._stopResolvers.push(() => { clearTimeout(timer); resolve(); });
-        this.worker.postMessage({ type: "stop" });
+        this.worker.postMessage({ type: "stop", abort, gen });
       });
     }
 
     async reset(lang) {
-      await this.stop();
-      await this.start(lang);
+      await this.resetInstant(lang);
     }
 
     dispose() {
-      this.inFlight = 0;
+      this._clearWatchdog();
+      this.clearPending();
+      this.isPushing = false;
+      this.sessionGen++;
       this._stopResolvers.splice(0).forEach((fn) => fn());
       this._startResolvers.splice(0).forEach((fn) => fn());
       this.worker?.terminate();
@@ -959,7 +1121,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.0.4.2",
+    version: "1.0.4.3",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,

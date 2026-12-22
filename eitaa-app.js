@@ -44,15 +44,22 @@
     transcriptArea.scrollTop = transcriptArea.scrollHeight;
   }
 
+  let lockedInterim = [];
   asr.onEvent = (ev) => {
     if (ev.type === "partial") {
-      if (interimText) interimText.textContent = ev.text || "";
+      const s = String(ev.stableText || "").trim();
+      const words = s ? s.split(/\s+/).filter(Boolean) : [];
+      if (words.length > lockedInterim.length) {
+        lockedInterim = lockedInterim.concat(words.slice(lockedInterim.length));
+        if (interimText) interimText.textContent = lockedInterim.join(" ");
+      }
     } else if (ev.type === "commit") {
+      lockedInterim = [];
       if (interimText) interimText.textContent = "";
       appendCommitted(ev.text, false);
     } else if (ev.type === "replace") {
+      lockedInterim = [];
       if (interimText) interimText.textContent = "";
-      appendCommitted(ev.text, true);
     } else if (ev.type === "error") {
       setStatus(`خطا: ${ev.message}`);
     }

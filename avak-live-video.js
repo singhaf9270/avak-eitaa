@@ -31,6 +31,7 @@
   let engineSelect = null;
   let langSelect = null;
   let ccBtn = null;
+  let modeBtn = null;
   let fsBtn = null;
   let textTrack = null;
 
@@ -40,8 +41,12 @@
   let asr = null;
   let active = null; // { mode: 'offline'|'api', language, profile }
   let busy = false;
+  let isSeeking = false;
   let segments = []; // [{ id, start, end, text, cue }]
   let nextSegId = 1;
+
+  // Monotonic non-jittering live caption state
+  let lockedPartialWords = [];
   let partialText = "";
   let speechStartTime = null;
   let lastCommittedText = "";
@@ -51,6 +56,7 @@
   let seekTimer = null;
   let userScrolledTranscript = false;
   let lastEqUpdate = 0;
+  let currentHighlightedId = null;
 
   // API streaming buffer state
   let apiSamples = [];
@@ -89,6 +95,10 @@
     clear: "پاک‌سازی",
     ccOn: "زیرنویس فعال",
     ccOff: "زیرنویس پنهان",
+    modeStable: "پایدار",
+    modeFinal: "قطعی",
+    modeStableTip: "حالت پایدار: کلمات بدون اصلاح و پرش فقط اضافه می‌شوند (برای تغییر به حالت فقط جملات قطعی کلیک کنید)",
+    modeFinalTip: "حالت فقط قطعی: فقط جملات کامل و نهایی نمایش داده می‌شوند (صفر اصلاح)",
     fullscreen: "تمام‌صفحه با زیرنویس",
     styleCycle: "تغییر پس‌زمینه زیرنویس",
     close: "بستن پلیر",
@@ -123,6 +133,10 @@
     clear: "Clear",
     ccOn: "Captions On",
     ccOff: "Captions Hidden",
+    modeStable: "Locked",
+    modeFinal: "Final",
+    modeStableTip: "Locked mode: words only append forward without annoying rewrites (click to switch to Final-only)",
+    modeFinalTip: "Final-only mode: shows only completed sentences (zero rewrites)",
     fullscreen: "Fullscreen with captions",
     styleCycle: "Switch caption style",
     close: "Close player",
@@ -141,7 +155,7 @@
   }
 
   function readPrefs() {
-    const def = { ccVisible: true, fontScale: 1, styleMode: "glass", engine: null, lang: null };
+    const def = { ccVisible: true, fontScale: 1, styleMode: "glass", captionMode: "stable", engine: null, lang: null };
     try { return Object.assign(def, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); }
     catch { return def; }
   }
@@ -215,7 +229,7 @@
     lastEqUpdate = now;
     const level = Math.min(1, Math.pow(rms * 7.5, 0.72));
     const weights = [0.65, 1.0, 0.85, 0.55];
-    const playing = !!(active && video && !video.paused && !video.ended);
+    const playing = !!(active && !isSeeking && video && !video.paused && !video.ended);
     for (let i = 0; i < eqBars.length; i++) {
       const scale = playing ? Math.max(0.2, Math.min(1, level * weights[i] * (0.85 + Math.random() * 0.3))) : 0.2;
       eqBars[i].style.transform = `scaleY(${scale.toFixed(2)})`;
@@ -235,7 +249,7 @@
         return;
       }
       const s = document.createElement("script");
-      s.src = "./avak-core.js?v=1.0.4.2";
+      s.src = "./avak-core.js?v=1.0.4.3";
       s.onload = () => resolve();
       s.onerror = () => resolve();
       document.head.appendChild(s);
@@ -268,13 +282,20 @@
 
   function applyCaptionPreferences() {
     const prefs = readPrefs();
+    const t = T();
     if (!captionBox) return;
     captionBox.classList.toggle("is-hidden", !prefs.ccVisible);
     captionBox.dataset.style = prefs.styleMode || "glass";
     captionBox.style.setProperty("--av-cap-scale", String(prefs.fontScale || 1));
     if (ccBtn) {
       ccBtn.classList.toggle("is-active", !!prefs.ccVisible);
-      ccBtn.title = prefs.ccVisible ? T().ccOn : T().ccOff;
+      ccBtn.title = prefs.ccVisible ? t.ccOn : t.ccOff;
+    }
+    if (modeBtn) {
+      const isFinal = prefs.captionMode === "final";
+      modeBtn.textContent = isFinal ? t.modeFinal : t.modeStable;
+      modeBtn.title = isFinal ? t.modeFinalTip : t.modeStableTip;
+      modeBtn.classList.toggle("is-active", isFinal);
     }
     if (textTrack) {
       textTrack.mode = prefs.ccVisible && document.fullscreenElement === video ? "showing" : "hidden";
@@ -302,14 +323,6 @@
     } catch {}
   }
 
-  function updateTrackCue(seg) {
-    if (!seg || !seg.cue) return;
-    try {
-      seg.cue.text = seg.text;
-      seg.cue.endTime = Math.max(seg.cue.startTime + 1.8, seg.end);
-    } catch {}
-  }
-
   function clearNativeTrack() {
     if (!textTrack || !textTrack.cues) return;
     try {
@@ -317,6 +330,58 @@
         textTrack.removeCue(textTrack.cues[0]);
       }
     } catch {}
+  }
+
+  function clearLivePartial() {
+    lockedPartialWords = [];
+    partialText = "";
+    speechStartTime = null;
+    renderLivePreviewRow();
+  }
+
+  /**
+   * Monotonic Forward-Only Stabilizer:
+   * - Prefers TinyASR's confirmed `stableText` (`e.open`), ignoring speculative flickering `e.tail`.
+   * - NEVER modifies or erases already-displayed words — new words only append forward!
+   */
+  function updateMonotonicPartial(ev) {
+    const mode = readPrefs().captionMode || "stable";
+    if (mode === "final") {
+      // Commit-only mode: zero partial flicker
+      if (partialText) clearLivePartial();
+      return;
+    }
+
+    const stableStr = String(ev.stableText || "").trim();
+    const fullStr = String(ev.text || "").trim();
+
+    let candidateWords = [];
+    if (stableStr) {
+      candidateWords = stableStr.split(/\s+/).filter(Boolean);
+    } else if (fullStr) {
+      // Hold back the trailing speculative word when `open` hasn't confirmed yet
+      const all = fullStr.split(/\s+/).filter(Boolean);
+      if (all.length >= 3) {
+        candidateWords = all.slice(0, all.length - 1);
+      }
+    }
+
+    if (!candidateWords.length) return;
+
+    // Strictly monotonic: NEVER shorten or rewrite locked words — only append newly confirmed words
+    if (candidateWords.length > lockedPartialWords.length) {
+      const added = candidateWords.slice(lockedPartialWords.length);
+      lockedPartialWords = lockedPartialWords.concat(added);
+      const nextText = lockedPartialWords.join(" ").trim();
+      if (nextText !== partialText) {
+        if (!partialText && speechStartTime == null) {
+          speechStartTime = Math.max(0, (video ? video.currentTime : 0) - 0.35);
+        }
+        partialText = nextText;
+        renderLivePreviewRow();
+        renderCaptions();
+      }
+    }
   }
 
   function renderLivePreviewRow() {
@@ -407,16 +472,6 @@
     }
   }
 
-  function updateTranscriptRow(seg) {
-    if (!transcriptList || !seg) return;
-    const row = transcriptList.querySelector(`.av-tr-row[data-seg-id="${seg.id}"]`);
-    if (row) {
-      const txt = row.querySelector(".av-tr-text");
-      if (txt) txt.textContent = seg.text;
-    }
-  }
-
-  let currentHighlightedId = null;
   function highlightActiveRow(segId) {
     if (!transcriptList || segId === currentHighlightedId) return;
     if (currentHighlightedId != null) {
@@ -433,7 +488,7 @@
   function findSegmentAt(t) {
     for (let i = segments.length - 1; i >= 0; i--) {
       const s = segments[i];
-      if (t >= s.start - 0.15 && t <= s.end + 0.45) {
+      if (t >= s.start - 0.15 && t <= s.end + 0.5) {
         return s;
       }
     }
@@ -450,7 +505,14 @@
     let isPartial = false;
     let activeSegId = null;
 
-    if (active && isPlaying && partialText) {
+    if (isSeeking) {
+      // While scrubbing, show any already-transcribed segment at the target timestamp immediately
+      const seg = findSegmentAt(t);
+      if (seg) {
+        displayText = seg.text;
+        activeSegId = seg.id;
+      }
+    } else if (active && isPlaying && partialText) {
       displayText = partialText;
       isPartial = true;
     } else if (active && lastCommittedText && now < lastCommittedUntil) {
@@ -494,7 +556,7 @@
         return;
       }
       renderCaptions();
-    }, 140);
+    }, 150);
   }
 
   function stopRenderLoop() {
@@ -504,39 +566,25 @@
     }
   }
 
-  function pushCommittedSegment(rawText, startOverride, endOverride, isReplace = false) {
+  function pushCommittedSegment(rawText, startOverride, endOverride) {
     const text = String(rawText || "").trim();
     if (!text) return;
     const nowT = video ? (video.currentTime || 0) : 0;
 
-    if (isReplace && segments.length > 0) {
-      const last = segments[segments.length - 1];
-      if (Math.abs(nowT - last.end) < 8) {
-        last.text = text;
-        last.end = Math.max(last.end, endOverride != null ? endOverride : nowT + 0.3);
-        updateTrackCue(last);
-        updateTranscriptRow(last);
-        lastCommittedText = text;
-        lastCommittedUntil = performance.now() + Math.max(2800, Math.min(6200, text.length * 72));
-        renderCaptions();
-        return;
-      }
-    }
-
     const prevEnd = segments.length > 0 ? segments[segments.length - 1].end : 0;
     const start = startOverride != null
       ? Math.max(0, startOverride)
-      : Math.max(0, speechStartTime != null ? speechStartTime : Math.max(prevEnd, nowT - 1.5));
+      : Math.max(0, speechStartTime != null ? speechStartTime : Math.max(Math.min(prevEnd, nowT), nowT - 1.5));
     const end = endOverride != null
-      ? Math.max(start + 0.8, endOverride)
-      : Math.max(start + 1.0, nowT + 0.35);
+      ? Math.max(start + 0.9, endOverride)
+      : Math.max(start + 1.1, nowT + 0.35);
 
-    // Avoid exact duplicate when re-playing an already transcribed segment
-    const duplicate = segments.find((s) => Math.abs(s.start - start) < 1.2 && s.text === text);
+    // Avoid duplicate segments when user seeks back over already-transcribed video
+    const duplicate = segments.find((s) => Math.abs(s.start - start) < 2.2 && (s.text === text || s.text.includes(text)));
     if (duplicate) {
-      lastCommittedText = text;
-      lastCommittedUntil = performance.now() + Math.max(2800, Math.min(6200, text.length * 72));
-      speechStartTime = null;
+      lastCommittedText = duplicate.text;
+      lastCommittedUntil = performance.now() + Math.max(2600, Math.min(5800, duplicate.text.length * 70));
+      clearLivePartial();
       renderCaptions();
       return;
     }
@@ -548,30 +596,26 @@
 
     lastCommittedText = text;
     lastCommittedUntil = performance.now() + Math.max(2800, Math.min(6200, text.length * 72));
-    speechStartTime = null;
+    clearLivePartial();
     renderCaptions();
   }
 
   function handleAsrEvent(ev) {
-    if (!active || !video) return;
-    const nowT = video.currentTime || 0;
+    if (!active || !video || isSeeking) return;
 
     if (ev.type === "partial") {
-      const txt = String(ev.text || "").trim();
-      if (txt && speechStartTime == null) {
-        speechStartTime = Math.max(0, nowT - 0.3);
-      }
-      partialText = txt;
-      renderLivePreviewRow();
-      renderCaptions();
+      updateMonotonicPartial(ev);
     } else if (ev.type === "commit") {
-      partialText = "";
-      renderLivePreviewRow();
-      pushCommittedSegment(ev.text, null, null, false);
+      // Finalize cleanly — locked forever once committed!
+      const finalTxt = String(ev.text || "").trim();
+      if (finalTxt) {
+        pushCommittedSegment(finalTxt, null, null);
+      } else {
+        clearLivePartial();
+      }
     } else if (ev.type === "replace") {
-      partialText = "";
-      renderLivePreviewRow();
-      pushCommittedSegment(ev.text, null, null, true);
+      // NEVER retroactively mutate already-committed sentences (stops annoying text jumping!)
+      clearLivePartial();
     } else if (ev.type === "error") {
       setStatus(`${T().error}: ${ev.message}`, "error");
       setHint(ev.message, true);
@@ -641,7 +685,7 @@
       try {
         const blob = encodeWav(job.samples, RATE);
         const data = await callTranscribeApi(blob, active);
-        if (!active) break;
+        if (!active || isSeeking) break;
 
         if (Array.isArray(data.segments) && data.segments.length) {
           const combined = [];
@@ -651,7 +695,7 @@
             combined.push(text);
             const st = job.startSec + (Number(s.start) || 0);
             const en = job.startSec + (Number(s.end) || job.durationSec);
-            pushCommittedSegment(text, st, en, false);
+            pushCommittedSegment(text, st, en);
           }
           if (combined.length) {
             const full = combined.join(" ");
@@ -660,7 +704,7 @@
             renderCaptions();
           }
         } else if (data.text && String(data.text).trim()) {
-          pushCommittedSegment(data.text.trim(), job.startSec, job.startSec + job.durationSec, false);
+          pushCommittedSegment(data.text.trim(), job.startSec, job.startSec + job.durationSec);
         }
       } catch (e) {
         setStatus(`${T().error}: ${e?.message || e}`, "error");
@@ -721,6 +765,9 @@
   }
 
   async function stopSession(preserveResources = true) {
+    if (seekTimer) { clearTimeout(seekTimer); seekTimer = null; }
+    isSeeking = false;
+
     if (decodedFeeder) {
       decodedFeeder.stop();
       if (!preserveResources) {
@@ -741,13 +788,11 @@
     }
 
     active = null;
-    partialText = "";
-    speechStartTime = null;
-    renderLivePreviewRow();
+    clearLivePartial();
 
     if (asr) {
       try {
-        await asr.stop();
+        await asr.stop(!preserveResources);
         if (!preserveResources) {
           asr.dispose();
           asr = null;
@@ -768,7 +813,7 @@
   }
 
   function handleIncomingPcm(chunk, rms) {
-    if (!active) return;
+    if (!active || isSeeking) return;
     if (active.mode === "offline") {
       asr?.push(chunk);
     } else {
@@ -825,14 +870,13 @@
       }
 
       active = { mode, language: lang, profile };
-      speechStartTime = null;
-      partialText = "";
+      isSeeking = false;
+      clearLivePartial();
       apiSamples = [];
       apiQueue = [];
       apiSilenceFrames = 0;
       apiChunkStartTime = video.currentTime || 0;
 
-      // Prefer non-invasive WebDecodedAudioFeeder so <video> plays 100% natively without ANY Web Audio glitch
       usingDecodedFeeder = false;
       if (core.WebDecodedAudioFeeder && currentFile && core.WebDecodedAudioFeeder.canDecode(currentFile, video)) {
         try {
@@ -847,12 +891,12 @@
             handleIncomingPcm,
             (rms) => updateEqualizer(rms),
             () => {
-              partialText = "";
-              speechStartTime = null;
-              renderLivePreviewRow();
-              if (active && active.mode === "offline" && asr) {
-                asr.reset(active.language).catch(() => {});
-              } else if (active && active.mode === "api") {
+              // Silent fallback resync if jump happened without seek events
+              if (isSeeking || !active) return;
+              clearLivePartial();
+              if (active.mode === "offline" && asr) {
+                asr.resetInstant(active.language).catch(() => {});
+              } else if (active.mode === "api") {
                 apiSamples = [];
                 apiChunkStartTime = video ? (video.currentTime || 0) : 0;
               }
@@ -903,28 +947,54 @@
     else await startSession();
   }
 
-  function onSeek() {
+  // Zero-hang two-phase seek handler:
+  // Phase 1 (`seeking`): IMMEDIATELY halt feeding & clear queues; DO NOT touch WASM while dragging.
+  function onSeekingStart() {
+    isSeeking = true;
+    if (seekTimer) { clearTimeout(seekTimer); seekTimer = null; }
+    decodedFeeder?.pauseFeeding();
+    liveTap?.pauseFeeding();
+    asr?.clearPending();
+    apiSamples = [];
+    apiQueue = [];
+    lastCommittedText = "";
+    lastCommittedUntil = 0;
+    clearLivePartial();
     renderCaptions();
-    if (!active || !video) return;
-    clearTimeout(seekTimer);
+  }
+
+  // Phase 2 (`seeked`): Debounce 200ms after user stops scrubbing, then do ONE instant <1ms reset & resume!
+  function onSeekedDone() {
+    renderCaptions();
+    if (!active || !video) {
+      isSeeking = false;
+      return;
+    }
+    if (seekTimer) clearTimeout(seekTimer);
     seekTimer = setTimeout(async () => {
-      if (!active || !video) return;
-      partialText = "";
-      speechStartTime = null;
-      lastCommittedText = "";
-      lastCommittedUntil = 0;
-      renderLivePreviewRow();
-      renderCaptions();
-      if (usingDecodedFeeder && decodedFeeder) {
-        decodedFeeder.syncTo(video.currentTime || 0);
+      seekTimer = null;
+      if (!active || !video) {
+        isSeeking = false;
+        return;
       }
+      const targetSec = video.currentTime || 0;
+      clearLivePartial();
+      apiSamples = [];
+      apiQueue = [];
+      apiChunkStartTime = targetSec;
+
       if (active.mode === "offline" && asr) {
-        await asr.reset(active.language).catch(() => {});
-      } else if (active.mode === "api") {
-        apiSamples = [];
-        apiChunkStartTime = video.currentTime || 0;
+        await asr.resetInstant(active.language).catch(() => {});
       }
-    }, 220);
+
+      // Only unpause if another seek didn't start while awaiting reset
+      if (!seekTimer && video && !video.seeking) {
+        isSeeking = false;
+        decodedFeeder?.resumeFeeding(video.currentTime || targetSec);
+        liveTap?.resumeFeeding();
+        renderCaptions();
+      }
+    }, 200);
   }
 
   function buildExport(format) {
@@ -960,6 +1030,7 @@
 
   function clearTranscript() {
     segments = [];
+    lockedPartialWords = [];
     partialText = "";
     lastCommittedText = "";
     lastCommittedUntil = 0;
@@ -997,13 +1068,15 @@
     root = frame = video = captionBox = captionSpan = statusBadge = statusTextEl = null;
     toggleBtn = hintEl = progressWrap = progressFill = progressText = null;
     transcriptList = transcriptCount = livePreviewRow = livePreviewTime = livePreviewBody = null;
-    engineSelect = langSelect = ccBtn = fsBtn = null;
+    engineSelect = langSelect = ccBtn = modeBtn = fsBtn = null;
     textTrack = null;
     decodedFeeder = null;
     liveTap = null;
     usingDecodedFeeder = false;
+    isSeeking = false;
     eqBars = [];
     segments = [];
+    lockedPartialWords = [];
     lastRenderedKey = "";
     currentHighlightedId = null;
   }
@@ -1016,7 +1089,7 @@
     const mySeq = ++mountSeq;
     currentFileSig = sig;
     await cleanup();
-    if (mySeq !== mountSeq) return; // A newer mount superseded this one
+    if (mySeq !== mountSeq) return;
 
     currentFile = file;
     currentFileSig = sig;
@@ -1088,6 +1161,7 @@
         </div>
 
         <div class="av-lv-controls-tools">
+          <button type="button" class="av-lv-chip av-lv-mode" title="${escapeHtml(t.modeStableTip)}">${escapeHtml(t.modeStable)}</button>
           <button type="button" class="av-lv-chip av-lv-cc is-active" title="${escapeHtml(t.ccOn)}">CC</button>
           <button type="button" class="av-lv-chip av-lv-font-dec" title="A-">A-</button>
           <button type="button" class="av-lv-chip av-lv-font-inc" title="A+">A+</button>
@@ -1135,6 +1209,7 @@
     transcriptCount = root.querySelector(".av-lv-count");
     engineSelect = root.querySelector(".av-lv-engine");
     langSelect = root.querySelector(".av-lv-lang");
+    modeBtn = root.querySelector(".av-lv-mode");
     ccBtn = root.querySelector(".av-lv-cc");
     fsBtn = root.querySelector(".av-lv-fs");
 
@@ -1159,9 +1234,18 @@
       if (active) {
         active.language = langSelect.value;
         if (active.mode === "offline" && asr) {
-          await asr.reset(langSelect.value).catch(() => {});
+          await asr.resetInstant(langSelect.value).catch(() => {});
         }
       }
+    });
+
+    modeBtn.addEventListener("click", () => {
+      const p = readPrefs();
+      const next = p.captionMode === "final" ? "stable" : "final";
+      savePrefs({ captionMode: next });
+      if (next === "final") clearLivePartial();
+      applyCaptionPreferences();
+      renderCaptions();
     });
 
     ccBtn.addEventListener("click", () => {
@@ -1227,13 +1311,13 @@
       userScrolledTranscript = gap > 36;
     });
 
-    video.addEventListener("seeking", onSeek);
-    video.addEventListener("seeked", renderCaptions);
+    video.addEventListener("seeking", onSeekingStart);
+    video.addEventListener("seeked", onSeekedDone);
     video.addEventListener("timeupdate", renderCaptions);
     video.addEventListener("pause", () => {
       stopRenderLoop();
       updateEqualizer(0);
-      if (active) {
+      if (active && !isSeeking) {
         if (active.mode === "api") flushApiChunk(true);
         setStatus(T().paused, "paused");
       }
@@ -1253,13 +1337,12 @@
       updateEqualizer(0);
       if (active) {
         if (active.mode === "api") flushApiChunk(true);
-        else asr?.stop();
+        else asr?.stop(false);
         setStatus(T().ended, "idle");
       }
     });
   }
 
-  // Primary file selection bridge from main app (covers picker, drop, and Storage tab)
   window.addEventListener("avak:file-selected", (e) => {
     const f = e && e.detail && e.detail.file;
     if (f && isVideoFile(f)) {
@@ -1269,7 +1352,6 @@
     }
   });
 
-  // Fallback for dropzone file input only (ignores hidden mini-player audio picker)
   document.addEventListener("change", (e) => {
     const target = e.target;
     if (target && target.tagName === "INPUT" && target.type === "file" && target.closest(".av-dropzone")) {
@@ -1280,7 +1362,6 @@
     }
   }, true);
 
-  // Ultra-lightweight observer: early-returns immediately whenever player is mounted
   const observer = new MutationObserver(() => {
     if (!root || !currentFile || document.body.contains(root)) return;
     const host = document.querySelector(".av-file-hero") || document.querySelector('[class*="file-hero"]');
