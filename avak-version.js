@@ -2,81 +2,127 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.3";
+  const VERSION = "1.0.4";
   const RELEASES = [
+    {
+      version: "1.0.4",
+      date: "2026-12-22",
+      titleFa: "بازطراحی زیرنویس زنده همزمان و ارتقای کامل رابط کاربری",
+      titleEn: "Rebuilt Real-Time Live Subtitles & Major UI Upgrade",
+      changesFa: [
+        "رفع کامل خطای تبدیل زنده و نمایش همزمان زیرنویس روی ویدئو بدون تأخیر و پرش",
+        "پشتیبانی همزمان از هر دو موتور آفلاین (TinyASR) و API با امکان سوییچ سریع داخل پلیر",
+        "افزودن متن تعاملی زمان‌بندی‌شده (کلیک روی هر جمله برای پرش به همان لحظه ویدئو)",
+        "افزودن خروجی مستقیم زیرنویس با فرمت‌های SRT و VTT و کپی سریع",
+        "پشتیبانی از زیرنویس در حالت تمام‌صفحه (Fullscreen)، کنترل اندازه فونت و پس‌زمینه زیرنویس",
+        "بهبود پایداری ضبط زنده و جلوگیری از حذف کلمات پایانی هنگام توقف",
+        "ارتقای ظاهری بخش‌های مختلف برنامه، کارت‌ها، دکمه‌ها، انیمیشن‌ها و تایپوگرافی فارسی"
+      ],
+      changesEn: [
+        "Fixed live speech-to-text conversion and simultaneous real-time video subtitles",
+        "Unified dual-engine support (Offline TinyASR + API mode) with quick switcher inside the player",
+        "Added interactive clickable timestamped live transcript panel",
+        "Added one-click SRT / VTT subtitle export and clipboard copy",
+        "Added fullscreen subtitle support, font size scaling, and caption backdrop styles",
+        "Improved live recording reliability and clean flush of final words on stop",
+        "Upgraded overall UI design, cards, buttons, animations, and typography"
+      ]
+    },
     {
       version: "1.0.3",
       date: "2026-12-22",
-      title: "پلیر ویدئو با زیرنویس هوشمند زنده",
-      changes: [
+      titleFa: "پلیر ویدئو با زیرنویس هوشمند زنده",
+      titleEn: "Video player with live captions",
+      changesFa: [
         "افزوده‌شدن پلیر ویدئو در بخش تبدیل فایل",
-        "تولید زیرنویس زمان‌بندی‌شده از صدای ویدئوی در حال پخش با موتور API انتخاب‌شده",
+        "تولید زیرنویس زمان‌بندی‌شده از صدای ویدئوی در حال پخش",
         "نمایش زیرنویس روی تصویر ویدئو و هماهنگی با زمان پخش و توقف"
+      ],
+      changesEn: [
+        "Added video player in file conversion section",
+        "Generated timestamped captions from playing video audio",
+        "Displayed captions overlaid on video synced with playback"
       ]
     },
     {
       version: "1.0.2",
       date: "2026-12-22",
-      title: "بهبود روند کار با فایل و ویدئو",
-      changes: [
+      titleFa: "بهبود روند کار با فایل و ویدئو",
+      titleEn: "Improved file & video workflow",
+      changesFa: [
         "حذف پنجره پلیر جداگانه از روند انتخاب و تبدیل فایل ویدیویی",
         "حفظ امکان تبدیل مستقیم فایل ویدیویی به متن"
+      ],
+      changesEn: [
+        "Removed separate player modal from video conversion workflow",
+        "Preserved direct video-to-text transcription"
       ]
     },
     {
       version: "1.0.1",
       date: "2026-12-22",
-      title: "بهبودهای اولیه رابط کاربری",
-      changes: ["افزوده‌شدن بخش سوابق انتشار در صفحه درباره آواک"]
+      titleFa: "بهبودهای اولیه رابط کاربری",
+      titleEn: "Initial UI improvements",
+      changesFa: ["افزوده‌شدن بخش سوابق انتشار در صفحه درباره آواک"],
+      changesEn: ["Added release history section on the About page"]
     },
     {
       version: "1.0.0",
       date: "",
-      title: "نسخه پایه",
-      changes: ["نسخه اولیه برنامه آواک"]
+      titleFa: "نسخه پایه",
+      titleEn: "Base release",
+      changesFa: ["نسخه اولیه برنامه آواک"],
+      changesEn: ["Initial release of Avak"]
     }
   ];
 
-  const style = document.createElement("style");
-  style.textContent = `
-    .av-release-history{margin-top:22px;padding-top:18px;border-top:1px solid var(--av-border,rgba(148,163,184,.2))}
-    .av-release-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-    .av-release-heading h3{margin:0;font-size:15px;font-weight:800;color:var(--av-text,inherit)}
-    .av-release-current{font-size:11px;padding:5px 9px;border-radius:999px;background:var(--av-soft-bg,rgba(100,116,139,.12));color:var(--av-muted,inherit)}
-    .av-release-item{padding:12px 0;border-top:1px solid var(--av-border,rgba(148,163,184,.14))}
-    .av-release-item:first-of-type{border-top:0}
-    .av-release-item-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
-    .av-release-item strong{font-size:13px}
-    .av-release-item time{font-size:10px;color:var(--av-muted,#94a3b8);white-space:nowrap}
-    .av-release-item ul{margin:8px 0 0;padding-inline-start:20px;font-size:12px;line-height:1.9;color:var(--av-muted,inherit)}
-  `;
-  document.head.appendChild(style);
+  function syncVersionTexts(rootEl) {
+    if (!rootEl) return;
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement && node.parentElement.closest(".av-release-history")) continue;
+      if (/\b1\.0\.[0-3]\b/.test(node.nodeValue || "")) {
+        node.nodeValue = node.nodeValue.replace(/\b1\.0\.[0-3]\b/g, VERSION);
+      }
+    }
+  }
 
   function addHistory() {
     const card = document.querySelector(".av-about-card");
-    if (!card || card.querySelector(".av-release-history")) return;
+    if (!card) return;
+    syncVersionTexts(card);
+    if (card.querySelector(".av-release-history")) return;
+
+    const fa = document.documentElement.lang === "fa" || document.documentElement.dir === "rtl";
     const history = document.createElement("section");
     history.className = "av-release-history";
-    const fa = document.documentElement.lang === "fa" || document.documentElement.dir === "rtl";
     history.innerHTML = `
       <div class="av-release-heading">
         <h3>${fa ? "سوابق انتشار و تغییرات" : "Release history"}</h3>
-        <span class="av-release-current">${fa ? "نسخه " : "Version "}${VERSION}</span>
+        <span class="av-release-current">${fa ? "نسخه فعلی " : "Current "}v${VERSION}</span>
       </div>
-      ${RELEASES.map(item => `
-        <article class="av-release-item">
-          <div class="av-release-item-head">
-            <strong>v${item.version} · ${item.title}</strong>
-            <time>${item.date}</time>
-          </div>
-          <ul>${item.changes.map(change => "<li>" + change + "</li>").join("")}</ul>
-        </article>`).join("")}
+      <div class="av-release-timeline">
+        ${RELEASES.map((item, idx) => `
+          <article class="av-release-item ${idx === 0 ? "is-latest" : ""}">
+            <div class="av-release-item-head">
+              <div class="av-release-title-row">
+                <span class="av-release-badge">v${item.version}</span>
+                <strong>${fa ? item.titleFa : item.titleEn}</strong>
+              </div>
+              ${item.date ? `<time>${item.date}</time>` : ""}
+            </div>
+            <ul>${(fa ? item.changesFa : item.changesEn).map((c) => `<li>${c}</li>`).join("")}</ul>
+          </article>
+        `).join("")}
+      </div>
     `;
     const anchor = card.querySelector(".av-btn-row") || card.querySelector(".av-about-hero");
     if (anchor) anchor.insertAdjacentElement("afterend", history);
     else card.appendChild(history);
   }
 
+  window.__AVAK_VERSION__ = VERSION;
   const observer = new MutationObserver(addHistory);
   observer.observe(document.documentElement, { childList: true, subtree: true });
   addHistory();

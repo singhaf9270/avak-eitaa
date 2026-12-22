@@ -1,4 +1,6 @@
 (() => {
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.4") return;
+
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-assets";
   const DB_VERSION = 1;
@@ -8,21 +10,24 @@
   const TINYASR_ASSETS = {
     wasm: {
       id: "tinyasr.wasm",
-      label: "TinyASR WebAssembly Engine",
+      label: "موتور WebAssembly",
+      labelEn: "TinyASR WebAssembly Engine",
       url: `${REPO_RAW}/web/tinyasr.wasm`,
       gzipped: false,
       approxBytes: 1500000,
     },
     vad: {
       id: "silero_vad.onnx",
-      label: "Silero VAD",
+      label: "تشخیص فعالیت گفتار (VAD)",
+      labelEn: "Silero VAD",
       url: `${REPO_RAW}/models/silero_vad.onnx.gz`,
       gzipped: true,
       approxBytes: 1800000,
     },
     "en-fa": {
       id: "en-fa.tzf",
-      label: "Persian / English",
+      label: "مدل گفتار فارسی / انگلیسی",
+      labelEn: "Persian / English Speech Model",
       url: `${REPO_RAW}/models/en-fa.tzf.gz`,
       gzipped: true,
       approxBytes: 30100000,
@@ -31,16 +36,50 @@
 
   const LANGUAGE_MODEL_MAP = {
     fa: "en-fa",
+    "fa-ir": "en-fa",
     en: "en-fa",
+    "en-us": "en-fa",
+    "en-gb": "en-fa",
     "en-fa": "en-fa",
+    "fa-en": "en-fa",
+    "fa,en": "en-fa",
+    auto: "en-fa",
   };
+
+  function normalizeLang(lang) {
+    const raw = String(lang || "fa").trim().toLowerCase();
+    if (!raw || raw === "en-fa" || raw === "fa-en" || raw === "fa,en" || raw === "auto") {
+      return "fa,en";
+    }
+    if (raw.startsWith("fa")) return "fa";
+    if (raw.startsWith("en")) return "en";
+    return raw;
+  }
+
+  function computeRms(f32) {
+    if (!f32 || !f32.length) return 0;
+    let sum = 0;
+    for (let i = 0; i < f32.length; i++) {
+      const v = f32[i];
+      sum += v * v;
+    }
+    return Math.sqrt(sum / f32.length);
+  }
+
+  function cloneBuffer(buf) {
+    if (buf instanceof ArrayBuffer) return buf.slice(0);
+    if (ArrayBuffer.isView(buf)) {
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    }
+    return buf;
+  }
 
   const WORKLET_CODE = `
     class PcmDownsampleProcessor extends AudioWorkletProcessor {
       constructor(options) {
         super();
         this.targetRate = (options.processorOptions && options.processorOptions.targetRate) || 16000;
-        this.chunkSize = (options.processorOptions && options.processorOptions.chunkSize) || 512;
+        this.chunkSize = (options.processorOptions && options.processorOptions.chunkSize) || 1024;
         this.ringSize = Math.max(8192, this.chunkSize * 8);
         this.ring = new Float32Array(this.ringSize);
         this.writePos = 0;
@@ -56,24 +95,36 @@
         else this.readPos = (this.readPos + 1) % this.ringSize;
       }
       process(inputs) {
-        const ch = inputs[0] && inputs[0][0];
-        if (!ch || !ch.length) return true;
+        const input = inputs[0];
+        if (!input || !input.length) return true;
+        const ch0 = input[0];
+        if (!ch0 || !ch0.length) return true;
+        const ch1 = input.length > 1 && input[1] && input[1].length === ch0.length ? input[1] : null;
+        const len = ch0.length;
         const ratio = sampleRate / this.targetRate;
+
+        const getSample = (idx) => {
+          if (idx < 0) return this.prevSample;
+          const i = idx < len ? idx : len - 1;
+          return ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
+        };
+
         if (Math.abs(ratio - 1) < 0.001) {
-          for (let i = 0; i < ch.length; i++) this.pushSample(ch[i]);
+          for (let i = 0; i < len; i++) this.pushSample(getSample(i));
         } else {
           let pos = this.phase;
-          while (pos < ch.length) {
+          while (pos < len) {
             const i0 = Math.floor(pos);
             const frac = pos - i0;
-            const s0 = i0 < 0 ? this.prevSample : ch[i0];
-            const s1 = i0 + 1 < ch.length ? ch[i0 + 1] : ch[ch.length - 1];
+            const s0 = getSample(i0);
+            const s1 = getSample(i0 + 1);
             this.pushSample(s0 + (s1 - s0) * frac);
             pos += ratio;
           }
-          this.phase = pos - ch.length;
-          this.prevSample = ch[ch.length - 1];
+          this.phase = pos - len;
+          this.prevSample = getSample(len - 1);
         }
+
         while (this.buffered >= this.chunkSize) {
           const out = new Float32Array(this.chunkSize);
           const first = Math.min(this.chunkSize, this.ringSize - this.readPos);
@@ -137,12 +188,18 @@
       if (!rawJson) return [];
       let ev = [];
       try { ev = JSON.parse(rawJson); } catch (_) { return []; }
+      if (!Array.isArray(ev)) ev = [ev];
       const out = [];
       for (const e of ev) {
-        if (e.type === "commit") out.push({ type: "commit", text: wordsToText(e.words) });
-        else if (e.type === "replace") out.push({ type: "replace", text: wordsToText(e.words) });
-        else if (e.type === "partial") {
-          const text = [wordsToText(e.open), wordsToText(e.tail)].filter(Boolean).join(" ").trim();
+        if (!e || typeof e !== "object") continue;
+        if (e.type === "commit") {
+          out.push({ type: "commit", text: wordsToText(e.words != null ? e.words : e.text) });
+        } else if (e.type === "replace") {
+          out.push({ type: "replace", text: wordsToText(e.words != null ? e.words : e.text) });
+        } else if (e.type === "partial") {
+          const text = e.text != null
+            ? wordsToText(e.text)
+            : [wordsToText(e.open), wordsToText(e.tail)].filter(Boolean).join(" ").trim();
           out.push({ type: "partial", text });
         }
       }
@@ -168,13 +225,13 @@
         } else if (m.type === "start") {
           if (!M) throw new Error("Model not loaded");
           if (S) { x.tinyasr_session_free(S); S = 0; }
-          const l = putStr(m.lang);
+          const l = putStr(m.lang || "fa");
           S = x.tinyasr_session_new(M, l[0], 0, x.tinyasr_clock(), BEAM, 0);
           free(l);
           if (!S) throw new Error("tinyasr_session_new failed");
           postMessage({ type: "started" });
         } else if (m.type === "push") {
-          if (!S) return postMessage({ type: "pushed" });
+          if (!S) return postMessage({ type: "pushed", events: [] });
           const pcm = m.pcm;
           const jsonStr = withPcm(pcm, (p) => str(x.tinyasr_session_push(S, p, pcm.length)));
           postMessage({ type: "pushed", events: parseEvents(jsonStr) });
@@ -192,6 +249,55 @@
       }
     };
   `;
+
+  function createFallbackDownsampler(inputRate, targetRate, chunkSize, onChunk) {
+    const ratio = inputRate / targetRate;
+    const ringSize = Math.max(8192, chunkSize * 8);
+    const ring = new Float32Array(ringSize);
+    let writePos = 0, readPos = 0, buffered = 0, phase = 0, prevSample = 0;
+
+    function pushSample(s) {
+      ring[writePos] = s;
+      writePos = (writePos + 1) % ringSize;
+      if (buffered < ringSize) buffered++;
+      else readPos = (readPos + 1) % ringSize;
+    }
+
+    return (ch0, ch1) => {
+      const len = ch0.length;
+      const getS = (idx) => {
+        if (idx < 0) return prevSample;
+        const i = idx < len ? idx : len - 1;
+        return ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
+      };
+      if (Math.abs(ratio - 1) < 0.001) {
+        for (let i = 0; i < len; i++) pushSample(getS(i));
+      } else {
+        let pos = phase;
+        while (pos < len) {
+          const i0 = Math.floor(pos);
+          const frac = pos - i0;
+          const s0 = getS(i0);
+          const s1 = getS(i0 + 1);
+          pushSample(s0 + (s1 - s0) * frac);
+          pos += ratio;
+        }
+        phase = pos - len;
+        prevSample = getS(len - 1);
+      }
+      while (buffered >= chunkSize) {
+        const out = new Float32Array(chunkSize);
+        const first = Math.min(chunkSize, ringSize - readPos);
+        out.set(ring.subarray(readPos, readPos + first), 0);
+        if (first < chunkSize) {
+          out.set(ring.subarray(0, chunkSize - first), first);
+        }
+        readPos = (readPos + chunkSize) % ringSize;
+        buffered -= chunkSize;
+        onChunk(out);
+      }
+    };
+  }
 
   class WebModelManager {
     openDb() {
@@ -224,19 +330,53 @@
         tx.onerror = () => { db.close(); reject(tx.error); };
       });
     }
+    async hasCachedAssets(lang = "fa") {
+      try {
+        const packKey = LANGUAGE_MODEL_MAP[String(lang).toLowerCase()] || "en-fa";
+        const [a, b, c] = await Promise.all([
+          this.getRecord(TINYASR_ASSETS.wasm.id),
+          this.getRecord(TINYASR_ASSETS.vad.id),
+          this.getRecord(TINYASR_ASSETS[packKey].id),
+        ]);
+        return !!(a && b && c);
+      } catch {
+        return false;
+      }
+    }
     async gunzip(bytes) {
+      if (typeof DecompressionStream === "undefined") {
+        throw new Error("مرورگر شما از DecompressionStream پشتیبانی نمی‌کند.");
+      }
       const stream = new Blob([new Uint8Array(bytes).buffer]).stream().pipeThrough(new DecompressionStream("gzip"));
       return new Response(stream).arrayBuffer();
     }
-    async ensureAsset(desc, onProgress) {
+    async fetchWithRetry(url, retries = 2) {
+      let lastErr;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < retries) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+          }
+        }
+      }
+      throw lastErr;
+    }
+    async ensureAsset(desc, onBytes) {
       const existing = await this.getRecord(desc.id);
-      if (existing) return existing.data;
+      if (existing && existing.data) {
+        onBytes?.(desc.approxBytes, desc.approxBytes, desc, true);
+        return existing.data;
+      }
 
-      const res = await fetch(desc.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status} for ${desc.label}`);
+      const res = await this.fetchWithRetry(desc.url, 2);
       const total = parseInt(res.headers.get("content-length") || "0", 10) || desc.approxBytes;
       let raw;
-      if (res.body) {
+      if (res.body && res.body.getReader) {
         const reader = res.body.getReader();
         const chunks = [];
         let loaded = 0;
@@ -245,25 +385,53 @@
           if (done) break;
           chunks.push(value);
           loaded += value.byteLength;
-          onProgress?.({ label: desc.label, percent: Math.min(100, Math.round((loaded / total) * 100)) });
+          onBytes?.(loaded, total, desc, false);
         }
         raw = new Uint8Array(loaded);
         let off = 0;
         for (const c of chunks) { raw.set(c, off); off += c.byteLength; }
       } else {
         raw = new Uint8Array(await res.arrayBuffer());
+        onBytes?.(raw.byteLength, raw.byteLength, desc, false);
       }
+
       const data = desc.gzipped ? await this.gunzip(raw) : raw.buffer;
       await this.saveRecord({ id: desc.id, data });
       return data;
     }
     async loadAssetsForLang(lang, onProgress) {
-      const packKey = LANGUAGE_MODEL_MAP[lang] || "en-fa";
-      const [wasm, vad, model] = await Promise.all([
-        this.ensureAsset(TINYASR_ASSETS.wasm, onProgress),
-        this.ensureAsset(TINYASR_ASSETS.vad, onProgress),
-        this.ensureAsset(TINYASR_ASSETS[packKey], onProgress),
-      ]);
+      const packKey = LANGUAGE_MODEL_MAP[String(lang || "fa").toLowerCase()] || "en-fa";
+      const list = [TINYASR_ASSETS.wasm, TINYASR_ASSETS.vad, TINYASR_ASSETS[packKey]];
+      const isFa = document.documentElement.lang === "fa" || document.documentElement.dir === "rtl";
+
+      const state = new Map();
+      for (const item of list) {
+        state.set(item.id, { loaded: 0, total: item.approxBytes });
+      }
+      let lastPercent = 0;
+
+      const report = (loaded, total, desc, cached) => {
+        state.set(desc.id, { loaded, total: Math.max(total, loaded) });
+        let sumLoaded = 0, sumTotal = 0;
+        for (const v of state.values()) {
+          sumLoaded += v.loaded;
+          sumTotal += v.total;
+        }
+        const pct = Math.min(100, Math.max(lastPercent, Math.round((sumLoaded / Math.max(1, sumTotal)) * 100)));
+        lastPercent = pct;
+        if (!cached) {
+          onProgress?.({
+            label: isFa ? desc.label : desc.labelEn,
+            percent: pct,
+            loadedBytes: sumLoaded,
+            totalBytes: sumTotal,
+          });
+        }
+      };
+
+      const [wasm, vad, model] = await Promise.all(
+        list.map((desc) => this.ensureAsset(desc, report))
+      );
       return { wasm, vad, model, key: packKey };
     }
   }
@@ -273,9 +441,10 @@
       this.stream = null;
       this.ctx = null;
       this.workletUrl = null;
+      this.node = null;
       this.active = false;
     }
-    async start(onChunk) {
+    async start(onChunk, onLevel) {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
         video: false,
@@ -284,26 +453,60 @@
       this.ctx = new AudioCtx({ latencyHint: "interactive" });
       if (this.ctx.state === "suspended") await this.ctx.resume();
 
-      const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
-      this.workletUrl = URL.createObjectURL(blob);
-      await this.ctx.audioWorklet.addModule(this.workletUrl);
-
       const src = this.ctx.createMediaStreamSource(this.stream);
-      const node = new AudioWorkletNode(this.ctx, "avak-pcm-processor", {
-        processorOptions: { targetRate: TARGET_SAMPLE_RATE, chunkSize: 1024 },
-      });
-      node.port.onmessage = (ev) => {
-        if (this.active && ev.data instanceof Float32Array) onChunk(ev.data);
+      const silentGain = this.ctx.createGain();
+      silentGain.gain.value = 0;
+
+      const emit = (chunk) => {
+        if (!this.active) return;
+        if (onLevel) onLevel(computeRms(chunk));
+        onChunk(chunk);
       };
-      const gain = this.ctx.createGain();
-      gain.gain.value = 0;
-      src.connect(node);
-      node.connect(gain);
-      gain.connect(this.ctx.destination);
+
+      let usedWorklet = false;
+      if (this.ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+        try {
+          const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
+          this.workletUrl = URL.createObjectURL(blob);
+          await this.ctx.audioWorklet.addModule(this.workletUrl);
+          const node = new AudioWorkletNode(this.ctx, "avak-pcm-processor", {
+            processorOptions: { targetRate: TARGET_SAMPLE_RATE, chunkSize: 1024 },
+          });
+          node.port.onmessage = (ev) => {
+            if (this.active && ev.data instanceof Float32Array) emit(ev.data);
+          };
+          src.connect(node);
+          node.connect(silentGain);
+          silentGain.connect(this.ctx.destination);
+          this.node = node;
+          usedWorklet = true;
+        } catch (_) {
+          usedWorklet = false;
+        }
+      }
+
+      if (!usedWorklet) {
+        const proc = this.ctx.createScriptProcessor(4096, 1, 1);
+        const down = createFallbackDownsampler(this.ctx.sampleRate, TARGET_SAMPLE_RATE, 1024, emit);
+        proc.onaudioprocess = (e) => {
+          if (!this.active) return;
+          down(e.inputBuffer.getChannelData(0), null);
+        };
+        src.connect(proc);
+        proc.connect(silentGain);
+        silentGain.connect(this.ctx.destination);
+        this.node = proc;
+      }
+
       this.active = true;
     }
     async stop() {
       this.active = false;
+      if (this.node) {
+        try { this.node.disconnect(); } catch {}
+        if (this.node.onaudioprocess) this.node.onaudioprocess = null;
+        this.node = null;
+      }
       if (this.stream) {
         this.stream.getTracks().forEach((t) => t.stop());
         this.stream = null;
@@ -319,13 +522,151 @@
     }
   }
 
+  /**
+   * Reliable audio tap for HTMLVideoElement / HTMLAudioElement.
+   * Reuses a single MediaElementAudioSourceNode per media element so start/stop
+   * cycles never throw InvalidStateError and never mute/degrade stereo playback.
+   */
+  class WebMediaAudioTap {
+    constructor(mediaEl) {
+      this.mediaEl = mediaEl;
+      this.tapGain = null;
+      this.node = null;
+      this.silentGain = null;
+      this.active = false;
+    }
+
+    static ensureGraph(mediaEl) {
+      if (mediaEl.__avakAudioGraph && mediaEl.__avakAudioGraph.ctx && mediaEl.__avakAudioGraph.ctx.state !== "closed") {
+        return mediaEl.__avakAudioGraph;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) throw new Error("Web Audio API در این مرورگر پشتیبانی نمی‌شود.");
+      const ctx = new AudioCtx({ latencyHint: "interactive" });
+      const source = ctx.createMediaElementSource(mediaEl);
+      const playbackGain = ctx.createGain();
+      playbackGain.gain.value = 1;
+      source.connect(playbackGain);
+      playbackGain.connect(ctx.destination);
+      const graph = { ctx, source, playbackGain, workletLoaded: false, workletUrl: null };
+      mediaEl.__avakAudioGraph = graph;
+      return graph;
+    }
+
+    static async destroyGraph(mediaEl) {
+      const g = mediaEl && mediaEl.__avakAudioGraph;
+      if (!g) return;
+      mediaEl.__avakAudioGraph = null;
+      try { g.source.disconnect(); } catch {}
+      try { g.playbackGain.disconnect(); } catch {}
+      if (g.workletUrl) {
+        try { URL.revokeObjectURL(g.workletUrl); } catch {}
+      }
+      if (g.ctx && g.ctx.state !== "closed") {
+        await g.ctx.close().catch(() => {});
+      }
+    }
+
+    async start(onChunk, onLevel) {
+      this.stop();
+      const graph = WebMediaAudioTap.ensureGraph(this.mediaEl);
+      const { ctx, source } = graph;
+      if (ctx.state === "suspended") await ctx.resume();
+
+      const tapGain = ctx.createGain();
+      tapGain.gain.value = 1;
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
+      const emit = (chunk) => {
+        if (!this.active || this.mediaEl.paused || this.mediaEl.ended) return;
+        const rms = computeRms(chunk);
+        if (onLevel) onLevel(rms);
+        onChunk(chunk, rms);
+      };
+
+      let usedWorklet = false;
+      if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+        try {
+          if (!graph.workletLoaded) {
+            const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
+            graph.workletUrl = URL.createObjectURL(blob);
+            await ctx.audioWorklet.addModule(graph.workletUrl);
+            graph.workletLoaded = true;
+          }
+          const node = new AudioWorkletNode(ctx, "avak-pcm-processor", {
+            processorOptions: { targetRate: TARGET_SAMPLE_RATE, chunkSize: 1024 },
+          });
+          node.port.onmessage = (ev) => {
+            if (ev.data instanceof Float32Array) emit(ev.data);
+          };
+          source.connect(tapGain);
+          tapGain.connect(node);
+          node.connect(silentGain);
+          silentGain.connect(ctx.destination);
+          this.node = node;
+          usedWorklet = true;
+        } catch (_) {
+          usedWorklet = false;
+        }
+      }
+
+      if (!usedWorklet) {
+        const proc = ctx.createScriptProcessor(4096, 2, 1);
+        const down = createFallbackDownsampler(ctx.sampleRate, TARGET_SAMPLE_RATE, 1024, emit);
+        proc.onaudioprocess = (e) => {
+          if (!this.active || this.mediaEl.paused || this.mediaEl.ended) return;
+          const ch0 = e.inputBuffer.getChannelData(0);
+          const ch1 = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : null;
+          down(ch0, ch1);
+        };
+        source.connect(tapGain);
+        tapGain.connect(proc);
+        proc.connect(silentGain);
+        silentGain.connect(ctx.destination);
+        this.node = proc;
+      }
+
+      this.tapGain = tapGain;
+      this.silentGain = silentGain;
+      this.active = true;
+    }
+
+    stop() {
+      this.active = false;
+      const g = this.mediaEl && this.mediaEl.__avakAudioGraph;
+      if (g && g.source && this.tapGain) {
+        try { g.source.disconnect(this.tapGain); } catch {}
+      }
+      if (this.tapGain) {
+        try { this.tapGain.disconnect(); } catch {}
+        this.tapGain = null;
+      }
+      if (this.node) {
+        try { this.node.disconnect(); } catch {}
+        if (this.node.onaudioprocess) this.node.onaudioprocess = null;
+        if (this.node.port) this.node.port.onmessage = null;
+        this.node = null;
+      }
+      if (this.silentGain) {
+        try { this.silentGain.disconnect(); } catch {}
+        this.silentGain = null;
+      }
+    }
+  }
+
   class WebTinyAsr {
     constructor() {
       this.worker = null;
       this.workerUrl = null;
       this.onEvent = null;
       this.loadedKey = "";
+      this.inFlight = 0;
+      this.maxInFlight = 20;
+      this._stopResolvers = [];
+      this._startResolvers = [];
     }
+
     async load({ wasm, model, vad, key }) {
       if (this.worker && this.loadedKey === key) return;
       this.dispose();
@@ -333,33 +674,90 @@
       this.workerUrl = URL.createObjectURL(blob);
       this.worker = new Worker(this.workerUrl);
 
+      const wasmBuf = cloneBuffer(wasm);
+      const modelBuf = cloneBuffer(model);
+      const vadBuf = cloneBuffer(vad);
+
       await new Promise((resolve, reject) => {
         this.worker.onmessage = (ev) => {
           const d = ev.data;
           if (d.type === "loaded") {
             this.worker.onmessage = (e2) => {
-              if (e2.data.type === "error") this.onEvent?.({ type: "error", message: e2.data.message });
-              else if (Array.isArray(e2.data.events)) e2.data.events.forEach((item) => this.onEvent?.(item));
+              const msg = e2.data;
+              if (msg.type === "pushed") {
+                this.inFlight = Math.max(0, this.inFlight - 1);
+                if (Array.isArray(msg.events)) {
+                  msg.events.forEach((item) => this.onEvent?.(item));
+                }
+              } else if (msg.type === "started") {
+                this.inFlight = 0;
+                const list = this._startResolvers.splice(0);
+                list.forEach((fn) => fn());
+              } else if (msg.type === "stopped") {
+                this.inFlight = 0;
+                if (Array.isArray(msg.events)) {
+                  msg.events.forEach((item) => this.onEvent?.(item));
+                }
+                const list = this._stopResolvers.splice(0);
+                list.forEach((fn) => fn());
+              } else if (msg.type === "error") {
+                this.inFlight = Math.max(0, this.inFlight - 1);
+                this.onEvent?.({ type: "error", message: msg.message });
+                const list = this._stopResolvers.splice(0);
+                list.forEach((fn) => fn());
+              }
             };
             resolve();
           } else if (d.type === "error") {
             reject(new Error(d.message));
           }
         };
-        this.worker.postMessage({ type: "load", wasm, model, vad }, [wasm, model, vad]);
+        this.worker.onerror = (err) => reject(new Error(err.message || "Worker error"));
+        this.worker.postMessage({ type: "load", wasm: wasmBuf, model: modelBuf, vad: vadBuf }, [wasmBuf, modelBuf, vadBuf]);
       });
       this.loadedKey = key;
     }
+
     start(lang) {
-      this.worker?.postMessage({ type: "start", lang: lang === "en-fa" ? "fa,en" : lang });
+      if (!this.worker) return Promise.resolve();
+      this.inFlight = 0;
+      const norm = normalizeLang(lang);
+      return new Promise((resolve) => {
+        const timer = setTimeout(resolve, 1000);
+        this._startResolvers.push(() => { clearTimeout(timer); resolve(); });
+        this.worker.postMessage({ type: "start", lang: norm });
+      });
     }
+
     push(pcm) {
-      this.worker?.postMessage({ type: "push", pcm }, [pcm.buffer]);
+      if (!this.worker || !pcm || !pcm.length) return false;
+      if (this.inFlight >= this.maxInFlight) {
+        return false;
+      }
+      this.inFlight++;
+      const copy = pcm instanceof Float32Array ? pcm : Float32Array.from(pcm);
+      this.worker.postMessage({ type: "push", pcm: copy }, [copy.buffer]);
+      return true;
     }
+
     stop() {
-      this.worker?.postMessage({ type: "stop" });
+      if (!this.worker) return Promise.resolve();
+      return new Promise((resolve) => {
+        const timer = setTimeout(resolve, 1400);
+        this._stopResolvers.push(() => { clearTimeout(timer); resolve(); });
+        this.worker.postMessage({ type: "stop" });
+      });
     }
+
+    async reset(lang) {
+      await this.stop();
+      await this.start(lang);
+    }
+
     dispose() {
+      this.inFlight = 0;
+      this._stopResolvers.splice(0).forEach((fn) => fn());
+      this._startResolvers.splice(0).forEach((fn) => fn());
       this.worker?.terminate();
       this.worker = null;
       if (this.workerUrl) {
@@ -370,5 +768,13 @@
     }
   }
 
-  window.AvakWebCore = { WebModelManager, WebMicCapture, WebTinyAsr };
+  window.AvakWebCore = {
+    version: "1.0.4",
+    WebModelManager,
+    WebMicCapture,
+    WebMediaAudioTap,
+    WebTinyAsr,
+    normalizeLang,
+    computeRms,
+  };
 })();

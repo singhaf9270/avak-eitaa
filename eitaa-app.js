@@ -1,4 +1,5 @@
 (() => {
+  if (!window.AvakWebCore) return;
   const { WebModelManager, WebMicCapture, WebTinyAsr } = window.AvakWebCore;
 
   const statusText = document.getElementById("statusText");
@@ -12,35 +13,46 @@
   const interimText = document.getElementById("interimText");
   const transcriptArea = document.getElementById("transcriptArea");
 
+  if (!toggleRecBtn || !transcriptArea) return;
+
   const models = new WebModelManager();
   const mic = new WebMicCapture();
   const asr = new WebTinyAsr();
 
   let recording = false;
   let busy = false;
+  let lastCommittedChunk = "";
 
-  // اگر برنامک ایتا Bridge یا WebApp آبجکتی در window تزریق کند، اینجا وصل می‌شود
   const eitaaBridge = window.Eitaa?.WebApp || window.eitaa || null;
 
   function setStatus(msg) {
-    statusText.textContent = msg;
+    if (statusText) statusText.textContent = msg;
   }
 
-  function appendCommitted(text) {
+  function appendCommitted(text, isReplace = false) {
     const clean = String(text || "").trim();
     if (!clean) return;
-    const cur = transcriptArea.value;
+    let cur = transcriptArea.value;
+
+    if (isReplace && lastCommittedChunk && cur.endsWith(lastCommittedChunk)) {
+      cur = cur.slice(0, cur.length - lastCommittedChunk.length).trimEnd();
+    }
+
     const needSpace = cur && !/\s$/.test(cur) && !/^[.,!?;:،؛؟]/.test(clean);
     transcriptArea.value = cur + (needSpace ? " " : "") + clean;
+    lastCommittedChunk = clean;
     transcriptArea.scrollTop = transcriptArea.scrollHeight;
   }
 
   asr.onEvent = (ev) => {
     if (ev.type === "partial") {
-      interimText.textContent = ev.text || "";
-    } else if (ev.type === "commit" || ev.type === "replace") {
-      interimText.textContent = "";
-      appendCommitted(ev.text);
+      if (interimText) interimText.textContent = ev.text || "";
+    } else if (ev.type === "commit") {
+      if (interimText) interimText.textContent = "";
+      appendCommitted(ev.text, false);
+    } else if (ev.type === "replace") {
+      if (interimText) interimText.textContent = "";
+      appendCommitted(ev.text, true);
     } else if (ev.type === "error") {
       setStatus(`خطا: ${ev.message}`);
     }
@@ -52,29 +64,35 @@
     toggleRecBtn.disabled = true;
 
     try {
-      const lang = langSelect.value || "fa";
-      setStatus("بررسی و بارگذاری مدل...");
-      progressWrap.style.display = "flex";
+      const lang = (langSelect && langSelect.value) || "fa";
+      setStatus("بررسی و بارگذاری مدل آفلاین…");
+      const cached = await models.hasCachedAssets(lang);
+      if (progressWrap && !cached) progressWrap.style.display = "flex";
 
       const bundle = await models.loadAssetsForLang(lang, ({ label, percent }) => {
-        progressLabel.textContent = `${label} (${percent}%)`;
-        progressBar.value = percent;
+        if (progressLabel) progressLabel.textContent = `${label} (${percent}%)`;
+        if (progressBar) progressBar.value = percent;
       });
 
-      progressWrap.style.display = "none";
+      if (progressWrap) progressWrap.style.display = "none";
       await asr.load(bundle);
-      asr.start(lang);
+      await asr.start(lang);
 
-      await mic.start((chunk) => {
-        if (recording) asr.push(chunk);
-      });
+      lastCommittedChunk = "";
+      await mic.start(
+        (chunk) => { if (recording) asr.push(chunk); },
+        (rms) => {
+          const lvl = Math.min(1, rms * 8);
+          toggleRecBtn.style.setProperty("--avak-audio-level", lvl.toFixed(3));
+        }
+      );
 
       recording = true;
       toggleRecBtn.textContent = "توقف ضبط";
-      toggleRecBtn.className = "danger";
-      setStatus("در حال شنیدن...");
+      toggleRecBtn.className = "danger is-recording";
+      setStatus("در حال شنیدن زنده…");
     } catch (err) {
-      progressWrap.style.display = "none";
+      if (progressWrap) progressWrap.style.display = "none";
       setStatus(`خطا در شروع ضبط: ${err?.message || err}`);
       await mic.stop().catch(() => {});
     } finally {
@@ -87,13 +105,14 @@
     if (busy || !recording) return;
     busy = true;
     toggleRecBtn.disabled = true;
-    setStatus("در حال نهایی‌سازی...");
+    setStatus("در حال نهایی‌سازی متن…");
 
     try {
       recording = false;
+      toggleRecBtn.style.setProperty("--avak-audio-level", "0");
       await mic.stop();
-      asr.stop();
-      interimText.textContent = "";
+      await asr.stop();
+      if (interimText) interimText.textContent = "";
       toggleRecBtn.textContent = "شروع ضبط";
       toggleRecBtn.className = "primary";
       setStatus("متوقف شد");
@@ -108,23 +127,28 @@
     else startRecording();
   });
 
-  copyBtn.addEventListener("click", async () => {
-    if (!transcriptArea.value) return;
-    try {
-      await navigator.clipboard.writeText(transcriptArea.value);
-      setStatus("متن کپی شد");
-    } catch (_) {
-      transcriptArea.select();
-      document.execCommand("copy");
-      setStatus("متن انتخاب/کپی شد");
-    }
-  });
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      if (!transcriptArea.value) return;
+      try {
+        await navigator.clipboard.writeText(transcriptArea.value);
+        setStatus("متن با موفقیت کپی شد");
+      } catch (_) {
+        transcriptArea.select();
+        document.execCommand("copy");
+        setStatus("متن کپی شد");
+      }
+    });
+  }
 
-  clearBtn.addEventListener("click", () => {
-    transcriptArea.value = "";
-    interimText.textContent = "";
-    setStatus("پاک شد");
-  });
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      transcriptArea.value = "";
+      lastCommittedChunk = "";
+      if (interimText) interimText.textContent = "";
+      setStatus("پاک شد");
+    });
+  }
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && recording) {
