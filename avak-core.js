@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.4") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.4.2") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -60,11 +60,14 @@
   function computeRms(f32) {
     if (!f32 || !f32.length) return 0;
     let sum = 0;
-    for (let i = 0; i < f32.length; i++) {
+    const step = f32.length > 2048 ? 2 : 1;
+    let count = 0;
+    for (let i = 0; i < f32.length; i += step) {
       const v = f32[i];
       sum += v * v;
+      count++;
     }
-    return Math.sqrt(sum / f32.length);
+    return count ? Math.sqrt(sum / count) : 0;
   }
 
   function cloneBuffer(buf) {
@@ -80,8 +83,8 @@
       constructor(options) {
         super();
         this.targetRate = (options.processorOptions && options.processorOptions.targetRate) || 16000;
-        this.chunkSize = (options.processorOptions && options.processorOptions.chunkSize) || 1024;
-        this.ringSize = Math.max(8192, this.chunkSize * 8);
+        this.chunkSize = (options.processorOptions && options.processorOptions.chunkSize) || 2048;
+        this.ringSize = Math.max(16384, this.chunkSize * 8);
         this.ring = new Float32Array(this.ringSize);
         this.writePos = 0;
         this.readPos = 0;
@@ -253,7 +256,7 @@
 
   function createFallbackDownsampler(inputRate, targetRate, chunkSize, onChunk) {
     const ratio = inputRate / targetRate;
-    const ringSize = Math.max(8192, chunkSize * 8);
+    const ringSize = Math.max(16384, chunkSize * 8);
     const ring = new Float32Array(ringSize);
     let writePos = 0, readPos = 0, buffered = 0, phase = 0, prevSample = 0;
 
@@ -545,9 +548,159 @@
   }
 
   /**
-   * Reliable audio tap for HTMLVideoElement / HTMLAudioElement.
-   * Reuses a single MediaElementAudioSourceNode per media element so start/stop
-   * cycles never throw InvalidStateError and never mute/degrade stereo playback.
+   * Primary zero-interference video audio feeder.
+   * Decodes the local video File's audio track into 16kHz mono PCM once and streams
+   * slices synced to video.currentTime (+0.35s lookahead) WITHOUT ever attaching
+   * Web Audio to the visible <video> element — guaranteeing 100% smooth, glitch-free
+   * native video/audio playback across Firefox, Safari, Chrome, and mobile WebViews.
+   */
+  class WebDecodedAudioFeeder {
+    constructor(mediaEl, file) {
+      this.mediaEl = mediaEl;
+      this.file = file;
+      this.mono = null;
+      this.durationSec = 0;
+      this.timer = null;
+      this.active = false;
+      this.fedSec = 0;
+      this.lookaheadSec = 0.35;
+      this.onChunk = null;
+      this.onLevel = null;
+      this.onResync = null;
+    }
+
+    static canDecode(file, mediaEl) {
+      if (!file) return false;
+      const MAX_BYTES = 140 * 1024 * 1024;
+      const MAX_DUR = 2400;
+      if (file.size && file.size > MAX_BYTES) return false;
+      const dur = mediaEl && Number.isFinite(mediaEl.duration) ? mediaEl.duration : 0;
+      if (dur > MAX_DUR) return false;
+      return true;
+    }
+
+    async prepare() {
+      if (this.mono) return;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) throw new Error("Web Audio unavailable");
+
+      const ab = await this.file.arrayBuffer();
+      const ctx = new AudioCtx({ latencyHint: "playback" });
+      try {
+        const audioBuf = await new Promise((resolve, reject) => {
+          const p = ctx.decodeAudioData(ab, resolve, reject);
+          if (p && typeof p.then === "function") p.then(resolve, reject);
+        });
+
+        const srcRate = audioBuf.sampleRate || TARGET_SAMPLE_RATE;
+        const srcLen = audioBuf.length;
+        const numCh = Math.max(1, audioBuf.numberOfChannels);
+        this.durationSec = audioBuf.duration || (srcLen / srcRate);
+
+        const ratio = srcRate / TARGET_SAMPLE_RATE;
+        const outLen = Math.max(1, Math.floor(srcLen / ratio));
+        const out = new Float32Array(outLen);
+        const channels = [];
+        for (let c = 0; c < numCh; c++) channels.push(audioBuf.getChannelData(c));
+        const invCh = 1 / numCh;
+        const yieldEvery = 480000;
+
+        if (Math.abs(ratio - 1) < 0.001) {
+          for (let i = 0; i < outLen; i++) {
+            let s = 0;
+            for (let c = 0; c < numCh; c++) s += channels[c][i];
+            out[i] = s * invCh;
+            if (i > 0 && i % yieldEvery === 0) await new Promise((r) => setTimeout(r, 0));
+          }
+        } else {
+          for (let i = 0; i < outLen; i++) {
+            const pos = i * ratio;
+            const i0 = Math.floor(pos);
+            const i1 = i0 + 1 < srcLen ? i0 + 1 : srcLen - 1;
+            const frac = pos - i0;
+            let s0 = 0, s1 = 0;
+            for (let c = 0; c < numCh; c++) {
+              s0 += channels[c][i0];
+              s1 += channels[c][i1];
+            }
+            out[i] = (s0 + (s1 - s0) * frac) * invCh;
+            if (i > 0 && i % yieldEvery === 0) await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+        this.mono = out;
+      } finally {
+        await ctx.close().catch(() => {});
+      }
+    }
+
+    syncTo(sec) {
+      this.fedSec = Math.max(0, Math.min(this.durationSec || 0, Number(sec) || 0));
+    }
+
+    async start(onChunk, onLevel, onResync) {
+      this.stop();
+      await this.prepare();
+      this.onChunk = onChunk;
+      this.onLevel = onLevel;
+      this.onResync = onResync;
+      this.syncTo(this.mediaEl ? (this.mediaEl.currentTime || 0) : 0);
+      this.active = true;
+
+      const tick = () => {
+        if (!this.active || !this.mono || !this.mediaEl) return;
+        if (this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) {
+          this.onLevel?.(0);
+          return;
+        }
+        const cur = this.mediaEl.currentTime || 0;
+        const target = Math.min(this.durationSec, cur + this.lookaheadSec);
+
+        if (cur < this.fedSec - 0.65 || cur > this.fedSec + 2.5) {
+          this.fedSec = Math.max(0, cur);
+          this.onResync?.(this.fedSec);
+          return;
+        }
+
+        const delta = target - this.fedSec;
+        if (delta < 0.14) return;
+
+        const endSec = Math.min(target, this.fedSec + 0.6);
+        const startIdx = Math.max(0, Math.floor(this.fedSec * TARGET_SAMPLE_RATE));
+        const endIdx = Math.min(this.mono.length, Math.floor(endSec * TARGET_SAMPLE_RATE));
+        this.fedSec = endSec;
+
+        if (endIdx > startIdx) {
+          const slice = this.mono.slice(startIdx, endIdx);
+          const rms = computeRms(slice);
+          this.onLevel?.(rms);
+          this.onChunk?.(slice, rms);
+        }
+      };
+
+      tick();
+      this.timer = setInterval(tick, 180);
+    }
+
+    stop() {
+      this.active = false;
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+      this.onLevel?.(0);
+    }
+
+    dispose() {
+      this.stop();
+      this.mono = null;
+      this.durationSec = 0;
+    }
+  }
+
+  /**
+   * Fallback live audio tap for very large (>140MB / >40m) or undecodable containers.
+   * Uses non-invasive captureStream() on Chromium, and playback-buffered Web Audio
+   * (avoiding interactive-latency underruns & Firefox AudioWorklet dropouts) elsewhere.
    */
   class WebMediaAudioTap {
     constructor(mediaEl) {
@@ -555,6 +708,8 @@
       this.tapGain = null;
       this.node = null;
       this.silentGain = null;
+      this.capCtx = null;
+      this.capSrc = null;
       this.active = false;
     }
 
@@ -564,13 +719,13 @@
       }
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) throw new Error("Web Audio API در این مرورگر پشتیبانی نمی‌شود.");
-      const ctx = new AudioCtx({ latencyHint: "interactive" });
+      const ctx = new AudioCtx({ latencyHint: "playback" });
       const source = ctx.createMediaElementSource(mediaEl);
       const playbackGain = ctx.createGain();
       playbackGain.gain.value = 1;
       source.connect(playbackGain);
       playbackGain.connect(ctx.destination);
-      const graph = { ctx, source, playbackGain, workletLoaded: false, workletUrl: null };
+      const graph = { ctx, source, playbackGain };
       mediaEl.__avakAudioGraph = graph;
       return graph;
     }
@@ -581,9 +736,6 @@
       mediaEl.__avakAudioGraph = null;
       try { g.source.disconnect(); } catch {}
       try { g.playbackGain.disconnect(); } catch {}
-      if (g.workletUrl) {
-        try { URL.revokeObjectURL(g.workletUrl); } catch {}
-      }
       if (g.ctx && g.ctx.state !== "closed") {
         await g.ctx.close().catch(() => {});
       }
@@ -591,6 +743,50 @@
 
     async start(onChunk, onLevel) {
       this.stop();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) throw new Error("Web Audio API در این مرورگر پشتیبانی نمی‌شود.");
+
+      const emit = (chunk) => {
+        if (!this.active || !this.mediaEl || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
+        const rms = computeRms(chunk);
+        if (onLevel) onLevel(rms);
+        onChunk(chunk, rms);
+      };
+
+      // Chromium non-invasive captureStream (does NOT hijack <video> playback audio)
+      if (typeof this.mediaEl.captureStream === "function") {
+        try {
+          const stream = this.mediaEl.captureStream();
+          const audioTracks = stream.getAudioTracks();
+          if (audioTracks && audioTracks.length > 0) {
+            const audioOnly = new MediaStream(audioTracks);
+            const ctx = new AudioCtx({ latencyHint: "playback" });
+            if (ctx.state === "suspended") await ctx.resume();
+            const src = ctx.createMediaStreamSource(audioOnly);
+            const proc = ctx.createScriptProcessor(8192, 2, 1);
+            const silentGain = ctx.createGain();
+            silentGain.gain.value = 0;
+            const down = createFallbackDownsampler(ctx.sampleRate, TARGET_SAMPLE_RATE, 2048, emit);
+            proc.onaudioprocess = (e) => {
+              if (!this.active || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
+              const ch0 = e.inputBuffer.getChannelData(0);
+              const ch1 = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : null;
+              down(ch0, ch1);
+            };
+            src.connect(proc);
+            proc.connect(silentGain);
+            silentGain.connect(ctx.destination);
+            this.capCtx = ctx;
+            this.capSrc = src;
+            this.node = proc;
+            this.silentGain = silentGain;
+            this.active = true;
+            return;
+          }
+        } catch (_) {}
+      }
+
+      // Playback-buffered MediaElementSource fallback (large ScriptProcessor buffer avoids glitches)
       const graph = WebMediaAudioTap.ensureGraph(this.mediaEl);
       const { ctx, source } = graph;
       if (ctx.state === "suspended") await ctx.resume();
@@ -600,56 +796,21 @@
       const silentGain = ctx.createGain();
       silentGain.gain.value = 0;
 
-      const emit = (chunk) => {
-        if (!this.active || this.mediaEl.paused || this.mediaEl.ended) return;
-        const rms = computeRms(chunk);
-        if (onLevel) onLevel(rms);
-        onChunk(chunk, rms);
+      const proc = ctx.createScriptProcessor(8192, 2, 1);
+      const down = createFallbackDownsampler(ctx.sampleRate, TARGET_SAMPLE_RATE, 2048, emit);
+      proc.onaudioprocess = (e) => {
+        if (!this.active || this.mediaEl.paused || this.mediaEl.ended || this.mediaEl.seeking) return;
+        const ch0 = e.inputBuffer.getChannelData(0);
+        const ch1 = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : null;
+        down(ch0, ch1);
       };
-
-      let usedWorklet = false;
-      if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
-        try {
-          if (!graph.workletLoaded) {
-            const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
-            graph.workletUrl = URL.createObjectURL(blob);
-            await ctx.audioWorklet.addModule(graph.workletUrl);
-            graph.workletLoaded = true;
-          }
-          const node = new AudioWorkletNode(ctx, "avak-pcm-processor", {
-            processorOptions: { targetRate: TARGET_SAMPLE_RATE, chunkSize: 1024 },
-          });
-          node.port.onmessage = (ev) => {
-            if (ev.data instanceof Float32Array) emit(ev.data);
-          };
-          source.connect(tapGain);
-          tapGain.connect(node);
-          node.connect(silentGain);
-          silentGain.connect(ctx.destination);
-          this.node = node;
-          usedWorklet = true;
-        } catch (_) {
-          usedWorklet = false;
-        }
-      }
-
-      if (!usedWorklet) {
-        const proc = ctx.createScriptProcessor(4096, 2, 1);
-        const down = createFallbackDownsampler(ctx.sampleRate, TARGET_SAMPLE_RATE, 1024, emit);
-        proc.onaudioprocess = (e) => {
-          if (!this.active || this.mediaEl.paused || this.mediaEl.ended) return;
-          const ch0 = e.inputBuffer.getChannelData(0);
-          const ch1 = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : null;
-          down(ch0, ch1);
-        };
-        source.connect(tapGain);
-        tapGain.connect(proc);
-        proc.connect(silentGain);
-        silentGain.connect(ctx.destination);
-        this.node = proc;
-      }
+      source.connect(tapGain);
+      tapGain.connect(proc);
+      proc.connect(silentGain);
+      silentGain.connect(ctx.destination);
 
       this.tapGain = tapGain;
+      this.node = proc;
       this.silentGain = silentGain;
       this.active = true;
     }
@@ -664,15 +825,22 @@
         try { this.tapGain.disconnect(); } catch {}
         this.tapGain = null;
       }
+      if (this.capSrc) {
+        try { this.capSrc.disconnect(); } catch {}
+        this.capSrc = null;
+      }
       if (this.node) {
         try { this.node.disconnect(); } catch {}
         if (this.node.onaudioprocess) this.node.onaudioprocess = null;
-        if (this.node.port) this.node.port.onmessage = null;
         this.node = null;
       }
       if (this.silentGain) {
         try { this.silentGain.disconnect(); } catch {}
         this.silentGain = null;
+      }
+      if (this.capCtx) {
+        this.capCtx.close().catch(() => {});
+        this.capCtx = null;
       }
     }
   }
@@ -684,7 +852,7 @@
       this.onEvent = null;
       this.loadedKey = "";
       this.inFlight = 0;
-      this.maxInFlight = 20;
+      this.maxInFlight = 16;
       this._stopResolvers = [];
       this._startResolvers = [];
     }
@@ -791,9 +959,10 @@
   }
 
   window.AvakWebCore = {
-    version: "1.0.4",
+    version: "1.0.4.2",
     WebModelManager,
     WebMicCapture,
+    WebDecodedAudioFeeder,
     WebMediaAudioTap,
     WebTinyAsr,
     normalizeLang,

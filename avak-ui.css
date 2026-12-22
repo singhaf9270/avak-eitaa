@@ -89,8 +89,7 @@ html[lang="fa"] {
   border: 1px solid var(--border, rgba(148, 163, 184, 0.24));
   background: var(--card, #ffffff);
   box-shadow: var(--av-shadow-soft);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+
   direction: inherit;
   animation: avFadeSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -284,8 +283,7 @@ html[lang="fa"] {
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+
   color: #fff;
   font-size: 11px;
   font-weight: 700;
@@ -318,10 +316,13 @@ html[lang="fa"] {
 .av-lv-eq i {
   display: block;
   width: 2.5px;
-  height: 20%;
+  height: 100%;
   border-radius: 99px;
   background: #38bdf8;
-  transition: height 0.09s ease-out;
+  transform-origin: bottom center;
+  transform: scaleY(0.2);
+  transition: transform 0.12s linear;
+  will-change: transform;
 }
 
 /* Simultaneous Subtitle Overlay */
@@ -360,10 +361,8 @@ html[lang="fa"] {
 }
 
 .av-live-caption[data-style="glass"] .av-cap-line {
-  background: rgba(9, 13, 24, 0.72);
+  background: rgba(9, 13, 24, 0.84);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }

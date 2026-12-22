@@ -123,7 +123,15 @@
   }
 
   window.__AVAK_VERSION__ = VERSION;
-  const observer = new MutationObserver(addHistory);
+  let verQueued = false;
+  const observer = new MutationObserver(() => {
+    if (verQueued) return;
+    verQueued = true;
+    setTimeout(() => {
+      verQueued = false;
+      addHistory();
+    }, 120);
+  });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   addHistory();
 })();

@@ -5,17 +5,17 @@
   const SETTINGS_KEY = "avak_eitaa_pro_settings_v2";
   const PREFS_KEY = "avak_live_video_prefs_v1";
   const RATE = 16000;
-  const CHANNEL_SUPPORT_URL = "https://eitaa.com/";
 
-  // Live state
   let currentFile = null;
+  let currentFileSig = "";
+  let mountSeq = 0;
   let objectUrl = null;
   let root = null;
   let frame = null;
   let video = null;
   let captionBox = null;
+  let captionSpan = null;
   let statusBadge = null;
-  let statusDot = null;
   let statusTextEl = null;
   let toggleBtn = null;
   let hintEl = null;
@@ -26,13 +26,17 @@
   let transcriptList = null;
   let transcriptCount = null;
   let livePreviewRow = null;
+  let livePreviewTime = null;
+  let livePreviewBody = null;
   let engineSelect = null;
   let langSelect = null;
   let ccBtn = null;
   let fsBtn = null;
   let textTrack = null;
 
-  let tap = null;
+  let decodedFeeder = null;
+  let liveTap = null;
+  let usingDecodedFeeder = false;
   let asr = null;
   let active = null; // { mode: 'offline'|'api', language, profile }
   let busy = false;
@@ -43,9 +47,10 @@
   let lastCommittedText = "";
   let lastCommittedUntil = 0;
   let lastRenderedKey = "";
-  let rafId = null;
+  let renderTimer = null;
   let seekTimer = null;
   let userScrolledTranscript = false;
+  let lastEqUpdate = 0;
 
   // API streaming buffer state
   let apiSamples = [];
@@ -62,6 +67,7 @@
     start: "شروع زیرنویس زنده",
     stop: "توقف زیرنویس",
     loading: "در حال آماده‌سازی موتور گفتار…",
+    extracting: "در حال آماده‌سازی صدای ویدئو…",
     ready: "آماده — برای نمایش همزمان زیرنویس، دکمه شروع را بزنید.",
     listening: "در حال تشخیص گفتار و نمایش زنده زیرنویس…",
     paused: "پخش متوقف است (برای ادامه، ویدئو را پخش کنید)",
@@ -87,9 +93,6 @@
     styleCycle: "تغییر پس‌زمینه زیرنویس",
     close: "بستن پلیر",
     lines: "خط",
-    supportTitle: "حمایت از توسعه آواک",
-    supportDesc: "اگر آواک برای شما کاربردی است، با عضویت و معرفی کانال از بروزرسانی‌های رایگان حمایت کنید.",
-    supportBtn: "عضویت و حمایت",
     autoplayHint: "برای شروع تشخیص گفتار، دکمه پخش ویدئو را بزنید.",
     downloading: "در حال دانلود",
   } : {
@@ -98,6 +101,7 @@
     start: "Start Live Subtitles",
     stop: "Stop Subtitles",
     loading: "Preparing speech engine…",
+    extracting: "Preparing video audio track…",
     ready: "Ready — click Start for real-time captions.",
     listening: "Recognizing speech & showing live captions…",
     paused: "Video paused (press play to continue)",
@@ -123,12 +127,13 @@
     styleCycle: "Switch caption style",
     close: "Close player",
     lines: "lines",
-    supportTitle: "Support Avak Development",
-    supportDesc: "If you find Avak useful, join and share our channel to support free updates.",
-    supportBtn: "Join & Support",
     autoplayHint: "Press play on the video to start speech recognition.",
     downloading: "Downloading",
   };
+
+  function fileSignature(f) {
+    return f ? `${f.name || ""}:${f.size || 0}:${f.lastModified || 0}` : "";
+  }
 
   function readAppSettings() {
     try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"); }
@@ -182,8 +187,10 @@
   }
 
   function setStatus(text, state = "idle") {
-    if (statusTextEl) statusTextEl.textContent = text;
-    if (statusBadge) {
+    if (statusTextEl && statusTextEl.textContent !== text) {
+      statusTextEl.textContent = text;
+    }
+    if (statusBadge && statusBadge.dataset.state !== state) {
       statusBadge.dataset.state = state;
     }
   }
@@ -203,17 +210,20 @@
 
   function updateEqualizer(rms) {
     if (!eqBars.length) return;
-    const level = Math.min(1, Math.pow(rms * 7.5, 0.75));
+    const now = performance.now();
+    if (rms > 0 && now - lastEqUpdate < 110) return;
+    lastEqUpdate = now;
+    const level = Math.min(1, Math.pow(rms * 7.5, 0.72));
     const weights = [0.65, 1.0, 0.85, 0.55];
-    eqBars.forEach((bar, i) => {
-      const jitter = active && video && !video.paused ? (0.85 + Math.random() * 0.3) : 0;
-      const h = active && video && !video.paused ? Math.max(18, Math.round(level * weights[i] * jitter * 100)) : 18;
-      bar.style.height = `${h}%`;
-    });
+    const playing = !!(active && video && !video.paused && !video.ended);
+    for (let i = 0; i < eqBars.length; i++) {
+      const scale = playing ? Math.max(0.2, Math.min(1, level * weights[i] * (0.85 + Math.random() * 0.3))) : 0.2;
+      eqBars[i].style.transform = `scaleY(${scale.toFixed(2)})`;
+    }
   }
 
   async function ensureCore() {
-    if (window.AvakWebCore?.WebModelManager && window.AvakWebCore?.WebTinyAsr && window.AvakWebCore?.WebMediaAudioTap) {
+    if (window.AvakWebCore?.WebModelManager && window.AvakWebCore?.WebTinyAsr && window.AvakWebCore?.WebDecodedAudioFeeder) {
       return true;
     }
     await new Promise((resolve) => {
@@ -225,12 +235,12 @@
         return;
       }
       const s = document.createElement("script");
-      s.src = "./avak-core.js?v=1.0.4";
+      s.src = "./avak-core.js?v=1.0.4.2";
       s.onload = () => resolve();
       s.onerror = () => resolve();
       document.head.appendChild(s);
     });
-    return !!(window.AvakWebCore?.WebModelManager && window.AvakWebCore?.WebTinyAsr && window.AvakWebCore?.WebMediaAudioTap);
+    return !!(window.AvakWebCore?.WebModelManager && window.AvakWebCore?.WebTinyAsr);
   }
 
   function findMountTarget() {
@@ -309,7 +319,7 @@
     } catch {}
   }
 
-  function renderTranscriptList() {
+  function renderLivePreviewRow() {
     if (!transcriptList) return;
     const t = T();
     if (transcriptCount) {
@@ -317,31 +327,41 @@
     }
 
     if (!segments.length && !partialText) {
-      transcriptList.innerHTML = `<div class="av-tr-empty">${escapeHtml(t.transcriptEmpty)}</div>`;
-      livePreviewRow = null;
+      if (!transcriptList.querySelector(".av-tr-empty")) {
+        transcriptList.innerHTML = `<div class="av-tr-empty">${escapeHtml(t.transcriptEmpty)}</div>`;
+      }
+      livePreviewRow = livePreviewTime = livePreviewBody = null;
       return;
     }
 
     const empty = transcriptList.querySelector(".av-tr-empty");
     if (empty) empty.remove();
 
-    // Update or create live preview row
     if (partialText) {
       if (!livePreviewRow || !transcriptList.contains(livePreviewRow)) {
         livePreviewRow = document.createElement("div");
         livePreviewRow.className = "av-tr-row av-tr-live-row";
+        livePreviewTime = document.createElement("span");
+        livePreviewTime.className = "av-tr-time av-tr-time-live";
+        const textWrap = document.createElement("span");
+        textWrap.className = "av-tr-text";
+        livePreviewBody = document.createElement("span");
+        const caret = document.createElement("span");
+        caret.className = "av-tr-caret";
+        textWrap.appendChild(livePreviewBody);
+        textWrap.appendChild(caret);
+        livePreviewRow.appendChild(livePreviewTime);
+        livePreviewRow.appendChild(textWrap);
         transcriptList.appendChild(livePreviewRow);
       }
-      const stamp = formatTime(speechStartTime != null ? speechStartTime : (video ? video.currentTime : 0));
-      livePreviewRow.innerHTML =
-        `<span class="av-tr-time av-tr-time-live">${stamp}</span>` +
-        `<span class="av-tr-text">${escapeHtml(partialText)}<span class="av-tr-caret"></span></span>`;
+      livePreviewTime.textContent = formatTime(speechStartTime != null ? speechStartTime : (video ? video.currentTime : 0));
+      livePreviewBody.textContent = partialText;
       if (!userScrolledTranscript) {
         transcriptList.scrollTop = transcriptList.scrollHeight;
       }
     } else if (livePreviewRow) {
       livePreviewRow.remove();
-      livePreviewRow = null;
+      livePreviewRow = livePreviewTime = livePreviewBody = null;
     }
   }
 
@@ -354,9 +374,18 @@
     row.type = "button";
     row.className = "av-tr-row";
     row.dataset.segId = String(seg.id);
-    row.innerHTML =
-      `<span class="av-tr-time">${formatTime(seg.start)}</span>` +
-      `<span class="av-tr-text">${escapeHtml(seg.text)}</span>`;
+
+    const timeEl = document.createElement("span");
+    timeEl.className = "av-tr-time";
+    timeEl.textContent = formatTime(seg.start);
+
+    const textEl = document.createElement("span");
+    textEl.className = "av-tr-text";
+    textEl.textContent = seg.text;
+
+    row.appendChild(timeEl);
+    row.appendChild(textEl);
+
     row.addEventListener("click", () => {
       if (!video) return;
       video.currentTime = Math.max(0, seg.start);
@@ -387,11 +416,14 @@
     }
   }
 
+  let currentHighlightedId = null;
   function highlightActiveRow(segId) {
-    if (!transcriptList) return;
-    const prev = transcriptList.querySelector(".av-tr-row.is-current");
-    if (prev && prev.dataset.segId === String(segId || "")) return;
-    if (prev) prev.classList.remove("is-current");
+    if (!transcriptList || segId === currentHighlightedId) return;
+    if (currentHighlightedId != null) {
+      const prev = transcriptList.querySelector(`.av-tr-row[data-seg-id="${currentHighlightedId}"]`);
+      if (prev) prev.classList.remove("is-current");
+    }
+    currentHighlightedId = segId;
     if (segId != null) {
       const el = transcriptList.querySelector(`.av-tr-row[data-seg-id="${segId}"]`);
       if (el) el.classList.add("is-current");
@@ -409,7 +441,7 @@
   }
 
   function renderCaptions() {
-    if (!video || !captionBox) return;
+    if (!video || !captionBox || !captionSpan) return;
     const t = video.currentTime || 0;
     const now = performance.now();
     const isPlaying = !video.paused && !video.ended;
@@ -419,16 +451,13 @@
     let activeSegId = null;
 
     if (active && isPlaying && partialText) {
-      // Highest priority during live playback: real-time partial speech
       displayText = partialText;
       isPartial = true;
     } else if (active && lastCommittedText && now < lastCommittedUntil) {
-      // Keep the most recently finalized live sentence readable for a smooth window
       displayText = lastCommittedText;
       const last = segments[segments.length - 1];
       activeSegId = last ? last.id : null;
     } else {
-      // Historical replay / seeking / paused: match timestamped segments
       const seg = findSegmentAt(t);
       if (seg) {
         displayText = seg.text;
@@ -446,27 +475,33 @@
     lastRenderedKey = renderKey;
 
     if (!displayText) {
-      captionBox.innerHTML = "";
+      captionSpan.textContent = "";
       captionBox.classList.remove("has-text", "is-partial");
       return;
     }
 
+    captionSpan.textContent = displayText;
     captionBox.classList.add("has-text");
     captionBox.classList.toggle("is-partial", isPartial);
-    captionBox.innerHTML = `<span class="av-cap-line">${escapeHtml(displayText)}</span>`;
   }
 
-  function startRaf() {
-    if (rafId) cancelAnimationFrame(rafId);
-    const loop = () => {
-      renderCaptions();
-      if (video && (active || segments.length > 0)) {
-        rafId = requestAnimationFrame(loop);
-      } else {
-        rafId = null;
+  function startRenderLoop() {
+    if (renderTimer) return;
+    renderCaptions();
+    renderTimer = setInterval(() => {
+      if (!video || video.paused || video.ended) {
+        stopRenderLoop();
+        return;
       }
-    };
-    rafId = requestAnimationFrame(loop);
+      renderCaptions();
+    }, 140);
+  }
+
+  function stopRenderLoop() {
+    if (renderTimer) {
+      clearInterval(renderTimer);
+      renderTimer = null;
+    }
   }
 
   function pushCommittedSegment(rawText, startOverride, endOverride, isReplace = false) {
@@ -491,10 +526,20 @@
     const prevEnd = segments.length > 0 ? segments[segments.length - 1].end : 0;
     const start = startOverride != null
       ? Math.max(0, startOverride)
-      : Math.max(0, speechStartTime != null ? speechStartTime : Math.max(prevEnd, nowT - 1.6));
+      : Math.max(0, speechStartTime != null ? speechStartTime : Math.max(prevEnd, nowT - 1.5));
     const end = endOverride != null
       ? Math.max(start + 0.8, endOverride)
       : Math.max(start + 1.0, nowT + 0.35);
+
+    // Avoid exact duplicate when re-playing an already transcribed segment
+    const duplicate = segments.find((s) => Math.abs(s.start - start) < 1.2 && s.text === text);
+    if (duplicate) {
+      lastCommittedText = text;
+      lastCommittedUntil = performance.now() + Math.max(2800, Math.min(6200, text.length * 72));
+      speechStartTime = null;
+      renderCaptions();
+      return;
+    }
 
     const seg = { id: nextSegId++, start, end, text, cue: null };
     segments.push(seg);
@@ -514,18 +559,18 @@
     if (ev.type === "partial") {
       const txt = String(ev.text || "").trim();
       if (txt && speechStartTime == null) {
-        speechStartTime = Math.max(0, nowT - 0.5);
+        speechStartTime = Math.max(0, nowT - 0.3);
       }
       partialText = txt;
-      renderTranscriptList();
+      renderLivePreviewRow();
       renderCaptions();
     } else if (ev.type === "commit") {
       partialText = "";
-      renderTranscriptList();
+      renderLivePreviewRow();
       pushCommittedSegment(ev.text, null, null, false);
     } else if (ev.type === "replace") {
       partialText = "";
-      renderTranscriptList();
+      renderLivePreviewRow();
       pushCommittedSegment(ev.text, null, null, true);
     } else if (ev.type === "error") {
       setStatus(`${T().error}: ${ev.message}`, "error");
@@ -576,13 +621,11 @@
     const startSec = apiChunkStartTime;
     const durationSec = totalLen / RATE;
 
-    // Keep small 0.2s tail overlap if cut mid-speech
     const overlapLen = !force && apiSilenceFrames < 3 ? Math.min(totalLen, Math.floor(RATE * 0.2)) : 0;
     apiSamples = overlapLen > 0 ? [merged.slice(totalLen - overlapLen)] : [];
     apiChunkStartTime = video ? Math.max(0, (video.currentTime || 0) - overlapLen / RATE) : startSec + durationSec;
     apiSilenceFrames = 0;
 
-    // Skip near-silent chunks to prevent hallucinations & save quota
     const rms = window.AvakWebCore.computeRms(merged);
     if (rms < 0.004) return;
 
@@ -677,9 +720,17 @@
     return found && found.endpoint ? found : null;
   }
 
-  async function stopSession(preserveModel = true) {
-    if (tap) {
-      tap.stop();
+  async function stopSession(preserveResources = true) {
+    if (decodedFeeder) {
+      decodedFeeder.stop();
+      if (!preserveResources) {
+        decodedFeeder.dispose();
+        decodedFeeder = null;
+      }
+    }
+    if (liveTap) {
+      liveTap.stop();
+      if (!preserveResources) liveTap = null;
     }
     updateEqualizer(0);
 
@@ -692,17 +743,17 @@
     active = null;
     partialText = "";
     speechStartTime = null;
-    renderTranscriptList();
+    renderLivePreviewRow();
 
     if (asr) {
       try {
         await asr.stop();
-        if (!preserveModel) {
+        if (!preserveResources) {
           asr.dispose();
           asr = null;
         }
       } catch {
-        if (!preserveModel) asr = null;
+        if (!preserveResources) asr = null;
       }
     }
 
@@ -714,6 +765,25 @@
     setProgress(false);
     setStatus(T().ready, "idle");
     renderCaptions();
+  }
+
+  function handleIncomingPcm(chunk, rms) {
+    if (!active) return;
+    if (active.mode === "offline") {
+      asr?.push(chunk);
+    } else {
+      if (!apiSamples.length) {
+        apiChunkStartTime = Math.max(0, (video ? video.currentTime : 0) - chunk.length / RATE);
+      }
+      apiSamples.push(chunk);
+      const totalSamples = apiSamples.reduce((a, b) => a + b.length, 0);
+      if (rms < 0.008) apiSilenceFrames++;
+      else apiSilenceFrames = 0;
+
+      if ((totalSamples >= RATE * 1.8 && apiSilenceFrames >= 3) || totalSamples >= RATE * 3.8) {
+        flushApiChunk(false);
+      }
+    }
   }
 
   async function startSession() {
@@ -735,9 +805,7 @@
 
       if (mode === "api") {
         profile = getApiProfile();
-        if (!profile) {
-          throw new Error(T().noApi);
-        }
+        if (!profile) throw new Error(T().noApi);
       } else {
         setStatus(T().loading, "loading");
         const mgr = new core.WebModelManager();
@@ -764,29 +832,42 @@
       apiSilenceFrames = 0;
       apiChunkStartTime = video.currentTime || 0;
 
-      if (!tap) tap = new core.WebMediaAudioTap(video);
-      await tap.start(
-        (chunk, rms) => {
-          if (!active) return;
-          if (active.mode === "offline") {
-            asr?.push(chunk);
-          } else {
-            if (!apiSamples.length) {
-              apiChunkStartTime = Math.max(0, (video.currentTime || 0) - chunk.length / RATE);
-            }
-            apiSamples.push(chunk);
-            const totalSamples = apiSamples.reduce((a, b) => a + b.length, 0);
-            if (rms < 0.008) apiSilenceFrames++;
-            else apiSilenceFrames = 0;
-
-            // Flush at natural pause after 1.8s, or hard cap at 3.8s for snappy live captions
-            if ((totalSamples >= RATE * 1.8 && apiSilenceFrames >= 5) || totalSamples >= RATE * 3.8) {
-              flushApiChunk(false);
-            }
+      // Prefer non-invasive WebDecodedAudioFeeder so <video> plays 100% natively without ANY Web Audio glitch
+      usingDecodedFeeder = false;
+      if (core.WebDecodedAudioFeeder && currentFile && core.WebDecodedAudioFeeder.canDecode(currentFile, video)) {
+        try {
+          if (!decodedFeeder || decodedFeeder.file !== currentFile) {
+            decodedFeeder?.dispose();
+            decodedFeeder = new core.WebDecodedAudioFeeder(video, currentFile);
           }
-        },
-        (rms) => updateEqualizer(rms)
-      );
+          if (!decodedFeeder.mono) {
+            setStatus(T().extracting, "loading");
+          }
+          await decodedFeeder.start(
+            handleIncomingPcm,
+            (rms) => updateEqualizer(rms),
+            () => {
+              partialText = "";
+              speechStartTime = null;
+              renderLivePreviewRow();
+              if (active && active.mode === "offline" && asr) {
+                asr.reset(active.language).catch(() => {});
+              } else if (active && active.mode === "api") {
+                apiSamples = [];
+                apiChunkStartTime = video ? (video.currentTime || 0) : 0;
+              }
+            }
+          );
+          usingDecodedFeeder = true;
+        } catch (_) {
+          usingDecodedFeeder = false;
+        }
+      }
+
+      if (!usingDecodedFeeder) {
+        if (!liveTap) liveTap = new core.WebMediaAudioTap(video);
+        await liveTap.start(handleIncomingPcm, (rms) => updateEqualizer(rms));
+      }
 
       if (root) root.classList.add("is-live");
       if (toggleBtn) {
@@ -794,7 +875,6 @@
         toggleBtn.innerHTML = `<span class="av-btn-dot"></span><span>${T().stop}</span>`;
       }
 
-      // Automatically play the video so live captions begin immediately!
       if (video.paused || video.ended) {
         try {
           await video.play();
@@ -807,10 +887,10 @@
         setStatus(T().listening, "live");
       }
 
-      startRaf();
+      startRenderLoop();
     } catch (err) {
       await stopSession(true);
-      setStatus(`${T().error}`, "error");
+      setStatus(T().error, "error");
       setHint(err?.message || String(err), true);
     } finally {
       busy = false;
@@ -833,22 +913,23 @@
       speechStartTime = null;
       lastCommittedText = "";
       lastCommittedUntil = 0;
-      renderTranscriptList();
+      renderLivePreviewRow();
       renderCaptions();
+      if (usingDecodedFeeder && decodedFeeder) {
+        decodedFeeder.syncTo(video.currentTime || 0);
+      }
       if (active.mode === "offline" && asr) {
         await asr.reset(active.language).catch(() => {});
       } else if (active.mode === "api") {
         apiSamples = [];
         apiChunkStartTime = video.currentTime || 0;
       }
-    }, 240);
+    }, 220);
   }
 
   function buildExport(format) {
     if (!segments.length) return "";
-    if (format === "txt") {
-      return segments.map((s) => s.text).join("\n");
-    }
+    if (format === "txt") return segments.map((s) => s.text).join("\n");
     if (format === "srt") {
       return segments
         .map((s, idx) => `${idx + 1}\n${formatTimestamp(s.start, ",")} --> ${formatTimestamp(s.end, ",")}\n${s.text}\n`)
@@ -883,16 +964,16 @@
     lastCommittedText = "";
     lastCommittedUntil = 0;
     lastRenderedKey = "";
+    currentHighlightedId = null;
     clearNativeTrack();
     if (transcriptList) transcriptList.innerHTML = "";
-    renderTranscriptList();
+    renderLivePreviewRow();
     renderCaptions();
   }
 
   async function cleanup() {
+    stopRenderLoop();
     await stopSession(false);
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = null;
     if (seekTimer) clearTimeout(seekTimer);
     seekTimer = null;
 
@@ -912,21 +993,33 @@
     }
     if (root) root.remove();
     currentFile = null;
-    root = frame = video = captionBox = statusBadge = statusDot = statusTextEl = null;
+    currentFileSig = "";
+    root = frame = video = captionBox = captionSpan = statusBadge = statusTextEl = null;
     toggleBtn = hintEl = progressWrap = progressFill = progressText = null;
-    transcriptList = transcriptCount = livePreviewRow = engineSelect = langSelect = ccBtn = fsBtn = null;
+    transcriptList = transcriptCount = livePreviewRow = livePreviewTime = livePreviewBody = null;
+    engineSelect = langSelect = ccBtn = fsBtn = null;
     textTrack = null;
-    tap = null;
+    decodedFeeder = null;
+    liveTap = null;
+    usingDecodedFeeder = false;
     eqBars = [];
     segments = [];
     lastRenderedKey = "";
+    currentHighlightedId = null;
   }
 
   async function mount(file) {
     if (!isVideoFile(file)) return;
-    if (currentFile === file && root && document.body.contains(root)) return;
+    const sig = fileSignature(file);
+    if (sig && sig === currentFileSig && root && document.body.contains(root)) return;
+
+    const mySeq = ++mountSeq;
+    currentFileSig = sig;
     await cleanup();
+    if (mySeq !== mountSeq) return; // A newer mount superseded this one
+
     currentFile = file;
+    currentFileSig = sig;
 
     const t = T();
     const prefs = readPrefs();
@@ -960,13 +1053,13 @@
       </div>
 
       <div class="av-lv-stage">
-        <video class="av-live-video" controls playsinline preload="metadata"></video>
+        <video class="av-live-video" controls playsinline preload="auto"></video>
         <div class="av-lv-live-pill" aria-hidden="true">
           <span class="av-lv-live-dot"></span>
           <span>${escapeHtml(t.liveBadge)}</span>
           <span class="av-lv-eq"><i></i><i></i><i></i><i></i></span>
         </div>
-        <div class="av-live-caption" aria-live="polite" data-style="glass"></div>
+        <div class="av-live-caption" aria-live="polite" data-style="glass"><span class="av-cap-line"></span></div>
       </div>
 
       <div class="av-lv-progress" hidden>
@@ -1022,7 +1115,6 @@
           <div class="av-tr-empty">${escapeHtml(t.transcriptEmpty)}</div>
         </div>
       </div>
-
     `;
 
     attachRootToDom();
@@ -1030,8 +1122,8 @@
     frame = root.querySelector(".av-lv-stage");
     video = root.querySelector(".av-live-video");
     captionBox = root.querySelector(".av-live-caption");
+    captionSpan = root.querySelector(".av-cap-line");
     statusBadge = root.querySelector(".av-lv-status");
-    statusDot = root.querySelector(".av-lv-dot");
     statusTextEl = root.querySelector(".av-lv-status-text");
     toggleBtn = root.querySelector(".av-lv-toggle");
     hintEl = root.querySelector(".av-live-video-hint");
@@ -1051,7 +1143,6 @@
     ensureNativeTrack();
     applyCaptionPreferences();
 
-    // Events
     toggleBtn.addEventListener("click", toggle);
     root.querySelector(".av-lv-close-btn").addEventListener("click", () => cleanup());
 
@@ -1066,11 +1157,9 @@
     langSelect.addEventListener("change", async () => {
       savePrefs({ lang: langSelect.value });
       if (active) {
+        active.language = langSelect.value;
         if (active.mode === "offline" && asr) {
-          active.language = langSelect.value;
           await asr.reset(langSelect.value).catch(() => {});
-        } else {
-          active.language = langSelect.value;
         }
       }
     });
@@ -1110,7 +1199,6 @@
       }
     });
 
-
     const copyBtn = root.querySelector(".av-lv-copy");
     copyBtn.addEventListener("click", async () => {
       const txt = buildExport("txt");
@@ -1140,8 +1228,10 @@
     });
 
     video.addEventListener("seeking", onSeek);
+    video.addEventListener("seeked", renderCaptions);
     video.addEventListener("timeupdate", renderCaptions);
     video.addEventListener("pause", () => {
+      stopRenderLoop();
       updateEqualizer(0);
       if (active) {
         if (active.mode === "api") flushApiChunk(true);
@@ -1153,12 +1243,13 @@
       if (active) {
         setHint("");
         setStatus(T().listening, "live");
-        startRaf();
+        startRenderLoop();
       } else if (segments.length) {
-        startRaf();
+        startRenderLoop();
       }
     });
     video.addEventListener("ended", () => {
+      stopRenderLoop();
       updateEqualizer(0);
       if (active) {
         if (active.mode === "api") flushApiChunk(true);
@@ -1168,40 +1259,32 @@
     });
   }
 
-  // Direct bridge from main app (covers both file picker and stored media from Storage tab)
+  // Primary file selection bridge from main app (covers picker, drop, and Storage tab)
   window.addEventListener("avak:file-selected", (e) => {
     const f = e && e.detail && e.detail.file;
     if (f && isVideoFile(f)) {
-      setTimeout(() => mount(f), 40);
+      mount(f);
     } else if (f) {
       cleanup();
     }
   });
 
-    // Global capture-phase file detection (survives React dynamic re-mounts)
+  // Fallback for dropzone file input only (ignores hidden mini-player audio picker)
   document.addEventListener("change", (e) => {
     const target = e.target;
-    if (target && target.tagName === "INPUT" && target.type === "file") {
+    if (target && target.tagName === "INPUT" && target.type === "file" && target.closest(".av-dropzone")) {
       const f = target.files && target.files[0];
       if (f && isVideoFile(f)) {
-        setTimeout(() => mount(f), 60);
+        setTimeout(() => mount(f), 50);
       }
     }
   }, true);
 
-  document.addEventListener("drop", (e) => {
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f && isVideoFile(f)) {
-      setTimeout(() => mount(f), 120);
-    }
-  }, true);
-
-  // Re-attach player if React re-renders .av-file-hero and temporarily detaches our card
+  // Ultra-lightweight observer: early-returns immediately whenever player is mounted
   const observer = new MutationObserver(() => {
-    if (root && currentFile && !document.body.contains(root)) {
-      const host = document.querySelector(".av-file-hero") || document.querySelector('[class*="file-hero"]');
-      if (host) attachRootToDom();
-    }
+    if (!root || !currentFile || document.body.contains(root)) return;
+    const host = document.querySelector(".av-file-hero") || document.querySelector('[class*="file-hero"]');
+    if (host) attachRootToDom();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener("fullscreenchange", applyCaptionPreferences);
