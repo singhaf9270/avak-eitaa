@@ -388,6 +388,40 @@ html[lang="fa"] {
   color: #e0f2fe;
 }
 
+.av-cap-word {
+  display: inline;
+  border-radius: 4px;
+  padding: 0 1px;
+  transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.av-cap-word.is-current {
+  color: #fff;
+  background: rgba(250, 204, 21, 0.38);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.22);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+/* Keep the custom caption overlay visible above the video in fullscreen. */
+.av-lv-stage:fullscreen .av-live-caption,
+.av-lv-stage:-webkit-full-screen .av-live-caption {
+  display: flex !important;
+  position: absolute;
+  z-index: 30;
+  left: 4%;
+  right: 4%;
+  bottom: max(12%, env(safe-area-inset-bottom, 0px));
+  opacity: 1;
+  pointer-events: none;
+}
+
+.av-lv-stage:fullscreen .av-live-caption:not(.has-text),
+.av-lv-stage:-webkit-full-screen .av-live-caption:not(.has-text),
+.av-lv-stage:fullscreen .av-live-caption.is-hidden,
+.av-lv-stage:-webkit-full-screen .av-live-caption.is-hidden {
+  opacity: 0;
+}
+
 /* Progress Bar */
 .av-lv-progress {
   margin-top: 12px;
