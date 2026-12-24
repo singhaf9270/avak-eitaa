@@ -2,8 +2,24 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.5";
+  const VERSION = "1.0.6";
   const RELEASES = [
+    {
+      version: "1.0.6",
+      date: "2026-12-25",
+      titleFa: "زیرنویس جمله‌ای با هایلایت کلمه و نمایش تمام‌صفحه",
+      titleEn: "Final Sentence Captions with Word Highlight & Fullscreen Support",
+      changesFa: [
+        "نمایش فقط جمله‌های نهایی و جلوگیری از اضافه‌شدن تدریجی متن ناقص",
+        "هایلایت کلمه جاری با حرکت پخش ویدئو",
+        "حفظ لایه زیرنویس سفارشی در حالت تمام‌صفحه"
+      ],
+      changesEn: [
+        "Shows finalized sentences only without incremental partial text",
+        "Highlights the current word in sync with video playback",
+        "Keeps the custom subtitle overlay visible in fullscreen"
+      ]
+    },
     {
       version: "1.0.5",
       date: "2026-12-25",
@@ -49,7 +65,6 @@
       ]
     },
     {
-      version: "1.0.5",
       version: "1.0.3",
       date: "2026-12-22",
       titleFa: "پلیر ویدئو با زیرنویس هوشمند زنده",
@@ -66,7 +81,6 @@
       ]
     },
     {
-      version: "1.0.5",
       version: "1.0.2",
       date: "2026-12-22",
       titleFa: "بهبود روند کار با فایل و ویدئو",
@@ -81,7 +95,6 @@
       ]
     },
     {
-      version: "1.0.5",
       version: "1.0.1",
       date: "2026-12-22",
       titleFa: "بهبودهای اولیه رابط کاربری",
@@ -90,7 +103,6 @@
       changesEn: ["Added release history section on the About page"]
     },
     {
-      version: "1.0.5",
       version: "1.0.0",
       date: "",
       titleFa: "نسخه پایه",
