@@ -1,12 +1,16 @@
-const CACHE_NAME = "avak-eitaa-pro-shell-v12";
+const CACHE_NAME = "avak-eitaa-pro-shell-v13";
 const CORE_SHELL = ["./", "./index.html", "./manifest.json", "./icon.png", "./icon-192.png", "./avak-core.js", "./avak-version.js", "./avak-live-video.js"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(CORE_SHELL))
-      .then(() => self.skipWaiting())
+      
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
@@ -23,6 +27,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
 
   if (url.origin === self.location.origin) {
+    if (url.pathname.endsWith("/update-manifest.json")) {
+      event.respondWith(fetch(req, { cache: "no-store" }));
+      return;
+    }
     event.respondWith(
       caches.match(req).then((cached) => {
         const networkPromise = fetch(req)
