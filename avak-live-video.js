@@ -64,6 +64,10 @@
   let apiSilenceFrames = 0;
   let apiQueue = [];
   let apiBusy = false;
+  const INITIAL_PREBUFFER_SECONDS = 25;
+  let isPrebuffering = false;
+  let prebufferCursor = 0;
+  let prebufferCommittedUntil = 0;
 
   const isFa = () => document.documentElement.lang === "fa" || document.documentElement.dir === "rtl";
 
@@ -74,6 +78,8 @@
     stop: "توقف زیرنویس",
     loading: "در حال آماده‌سازی موتور گفتار…",
     extracting: "در حال آماده‌سازی صدای ویدئو…",
+    buffering: "در حال ساخت بافر اولیه زیرنویس (۲۵ ثانیه)…",
+    prebufferUnavailable: "برای این فایل امکان آماده‌سازی پیش‌نگر وجود ندارد؛ زیرنویس به‌صورت زنده پردازش می‌شود.",
     ready: "آماده — برای نمایش همزمان زیرنویس، دکمه شروع را بزنید.",
     listening: "در حال تشخیص گفتار و نمایش زنده زیرنویس…",
     paused: "پخش متوقف است (برای ادامه، ویدئو را پخش کنید)",
@@ -112,6 +118,8 @@
     stop: "Stop Subtitles",
     loading: "Preparing speech engine…",
     extracting: "Preparing video audio track…",
+    buffering: "Preparing the initial 25-second subtitle buffer…",
+    prebufferUnavailable: "Pre-buffering is unavailable for this file; subtitles will be processed live.",
     ready: "Ready — click Start for real-time captions.",
     listening: "Recognizing speech & showing live captions…",
     paused: "Video paused (press play to continue)",
@@ -505,7 +513,10 @@
     let isPartial = false;
     let activeSegId = null;
 
-    if (isSeeking) {
+    if (isPrebuffering) {
+      // Keep preroll results hidden until playback begins.
+      displayText = "";
+    } else if (isSeeking) {
       // While scrubbing, show any already-transcribed segment at the target timestamp immediately
       const seg = findSegmentAt(t);
       if (seg) {
@@ -604,12 +615,20 @@
     if (!active || !video || isSeeking) return;
 
     if (ev.type === "partial") {
-      updateMonotonicPartial(ev);
+      // Partial hypotheses are intentionally hidden during the initial prebuffer.
+      if (!isPrebuffering) updateMonotonicPartial(ev);
     } else if (ev.type === "commit") {
       // Finalize cleanly — locked forever once committed!
       const finalTxt = String(ev.text || "").trim();
       if (finalTxt) {
-        pushCommittedSegment(finalTxt, null, null);
+        if (isPrebuffering) {
+          const start = Math.max(prebufferCommittedUntil, prebufferCursor - 2.8);
+          const end = Math.max(start + 0.9, prebufferCursor);
+          prebufferCommittedUntil = end;
+          pushCommittedSegment(finalTxt, start, end);
+        } else {
+          pushCommittedSegment(finalTxt, null, null);
+        }
       } else {
         clearLivePartial();
       }
@@ -767,6 +786,9 @@
   async function stopSession(preserveResources = true) {
     if (seekTimer) { clearTimeout(seekTimer); seekTimer = null; }
     isSeeking = false;
+    isPrebuffering = false;
+    prebufferCursor = 0;
+    prebufferCommittedUntil = 0;
 
     if (decodedFeeder) {
       decodedFeeder.stop();
@@ -878,15 +900,55 @@
       apiChunkStartTime = video.currentTime || 0;
 
       usingDecodedFeeder = false;
+      let feederStartAt = video.currentTime || 0;
       if (core.WebDecodedAudioFeeder && currentFile && core.WebDecodedAudioFeeder.canDecode(currentFile, video)) {
         try {
           if (!decodedFeeder || decodedFeeder.file !== currentFile) {
             decodedFeeder?.dispose();
             decodedFeeder = new core.WebDecodedAudioFeeder(video, currentFile);
           }
-          if (!decodedFeeder.mono) {
-            setStatus(T().extracting, "loading");
+          if (!decodedFeeder.mono) setStatus(T().extracting, "loading");
+          await decodedFeeder.prepare();
+          usingDecodedFeeder = true;
+
+          const mediaDuration = decodedFeeder.durationSec || (Number.isFinite(video.duration) ? video.duration : 0);
+          const prebufferEnd = Math.min(INITIAL_PREBUFFER_SECONDS, mediaDuration || INITIAL_PREBUFFER_SECONDS);
+          if (prebufferEnd > 0.5) {
+            isPrebuffering = true;
+            prebufferCursor = 0;
+            prebufferCommittedUntil = 0;
+            setStatus(T().buffering, "loading");
+
+            const endSample = Math.min(decodedFeeder.mono.length, Math.floor(prebufferEnd * RATE));
+            if (mode === "offline" && asr?.pushAndWait) {
+              const chunkSamples = Math.floor(RATE * 0.28);
+              for (let offset = 0; offset < endSample; offset += chunkSamples) {
+                if (!active || !video) throw new Error("Prebuffer cancelled");
+                const end = Math.min(endSample, offset + chunkSamples);
+                prebufferCursor = end / RATE;
+                await asr.pushAndWait(decodedFeeder.mono.slice(offset, end));
+              }
+            } else if (mode === "api") {
+              const samples = decodedFeeder.mono.slice(0, endSample);
+              const data = await callTranscribeApi(encodeWav(samples, RATE), active);
+              if (!active || !video) throw new Error("Prebuffer cancelled");
+              if (Array.isArray(data.segments) && data.segments.length) {
+                for (const item of data.segments) {
+                  const text = String(item.text || "").trim();
+                  if (!text) continue;
+                  const start = Math.max(0, Number(item.start) || 0);
+                  const end = Math.max(start + 0.9, Number(item.end) || prebufferEnd);
+                  pushCommittedSegment(text, start, end);
+                }
+              } else if (data.text && String(data.text).trim()) {
+                pushCommittedSegment(String(data.text).trim(), 0, prebufferEnd);
+              }
+            }
+            prebufferCursor = prebufferEnd;
+            feederStartAt = prebufferEnd;
+            isPrebuffering = false;
           }
+
           await decodedFeeder.start(
             handleIncomingPcm,
             (rms) => updateEqualizer(rms),
@@ -900,15 +962,18 @@
                 apiSamples = [];
                 apiChunkStartTime = video ? (video.currentTime || 0) : 0;
               }
-            }
+            },
+            feederStartAt
           );
-          usingDecodedFeeder = true;
-        } catch (_) {
+        } catch (prebufferError) {
+          isPrebuffering = false;
           usingDecodedFeeder = false;
+          throw prebufferError;
         }
       }
 
       if (!usingDecodedFeeder) {
+        setHint(T().prebufferUnavailable);
         if (!liveTap) liveTap = new core.WebMediaAudioTap(video);
         await liveTap.start(handleIncomingPcm, (rms) => updateEqualizer(rms));
       }
