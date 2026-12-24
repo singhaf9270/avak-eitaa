@@ -50,6 +50,7 @@
     },
     {
       version: "1.0.5",
+      version: "1.0.3",
       date: "2026-12-22",
       titleFa: "پلیر ویدئو با زیرنویس هوشمند زنده",
       titleEn: "Video player with live captions",
@@ -66,6 +67,7 @@
     },
     {
       version: "1.0.5",
+      version: "1.0.2",
       date: "2026-12-22",
       titleFa: "بهبود روند کار با فایل و ویدئو",
       titleEn: "Improved file & video workflow",
@@ -80,6 +82,7 @@
     },
     {
       version: "1.0.5",
+      version: "1.0.1",
       date: "2026-12-22",
       titleFa: "بهبودهای اولیه رابط کاربری",
       titleEn: "Initial UI improvements",
@@ -88,6 +91,7 @@
     },
     {
       version: "1.0.5",
+      version: "1.0.0",
       date: "",
       titleFa: "نسخه پایه",
       titleEn: "Base release",
