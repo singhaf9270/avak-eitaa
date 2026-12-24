@@ -2,8 +2,28 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.4";
+  const VERSION = "1.0.5";
   const RELEASES = [
+    {
+      version: "1.0.5",
+      date: "2026-12-25",
+      titleFa: "زیرنویس پیش‌نگر با بافر اولیه ۲۵ ثانیه‌ای",
+      titleEn: "Predictive Subtitles with a 25-Second Initial Buffer",
+      changesFa: [
+        "افزوده‌شدن آماده‌سازی زیرنویس پیش از شروع پخش ویدئو",
+        "پردازش اولیه ۲۵ ثانیه از ویدئو در موتور آفلاین و API",
+        "مخفی‌شدن فرضیه‌های موقت و نمایش جمله‌های نهایی و زمان‌بندی‌شده",
+        "ادامه پردازش از انتهای بافر برای جلوگیری از تشخیص دوباره صدا",
+        "افزوده‌شدن انتظار کنترل‌شده برای موتور آفلاین تا هیچ بخشی از صدای بافر حذف نشود"
+      ],
+      changesEn: [
+        "Added subtitle pre-processing before video playback starts",
+        "Pre-processes the first 25 seconds with both offline and API engines",
+        "Hides interim hypotheses and keeps finalized timestamped captions",
+        "Resumes recognition at the end of the initial buffer to avoid duplicate audio",
+        "Adds backpressure for offline recognition so preroll audio is not dropped"
+      ]
+    },
     {
       version: "1.0.4",
       date: "2026-12-22",
@@ -29,7 +49,7 @@
       ]
     },
     {
-      version: "1.0.3",
+      version: "1.0.5",
       date: "2026-12-22",
       titleFa: "پلیر ویدئو با زیرنویس هوشمند زنده",
       titleEn: "Video player with live captions",
@@ -45,7 +65,7 @@
       ]
     },
     {
-      version: "1.0.2",
+      version: "1.0.5",
       date: "2026-12-22",
       titleFa: "بهبود روند کار با فایل و ویدئو",
       titleEn: "Improved file & video workflow",
@@ -59,7 +79,7 @@
       ]
     },
     {
-      version: "1.0.1",
+      version: "1.0.5",
       date: "2026-12-22",
       titleFa: "بهبودهای اولیه رابط کاربری",
       titleEn: "Initial UI improvements",
@@ -67,7 +87,7 @@
       changesEn: ["Added release history section on the About page"]
     },
     {
-      version: "1.0.0",
+      version: "1.0.5",
       date: "",
       titleFa: "نسخه پایه",
       titleEn: "Base release",
