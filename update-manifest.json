@@ -1,0 +1,18 @@
+{
+  "version": "1.0.7",
+  "date": "2026-12-25",
+  "titleFa": "به‌روزرسانی خودکار همراه با نمایش تغییرات",
+  "titleEn": "In-App Updates with Release Notes",
+  "changesFa": [
+    "اعلان خودکار هنگام انتشار نسخه جدید",
+    "نمایش فهرست تغییرات پیش از نصب",
+    "نصب نسخه تازه و راه‌اندازی مجدد برنامه",
+    "بررسی دوره‌ای نسخه جدید بدون مراجعه دستی به مخزن"
+  ],
+  "changesEn": [
+    "Automatic notification when a new version is available",
+    "Release notes shown before installation",
+    "Install the new version and restart the app",
+    "Periodic update checks without manually visiting the repository"
+  ]
+}
