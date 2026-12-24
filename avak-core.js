@@ -576,6 +576,7 @@
       this.pausedBySeek = false;
       this.fedSec = 0;
       this.lookaheadSec = 0.28;
+      this.prebufferUntilSec = 0;
       this.onChunk = null;
       this.onLevel = null;
       this.onResync = null;
@@ -660,7 +661,10 @@
     }
 
     resumeFeeding(sec) {
-      if (sec != null) this.syncTo(sec);
+      if (sec != null) {
+        this.prebufferUntilSec = Math.max(0, Number(sec) || 0);
+        this.syncTo(sec);
+      }
       this.pausedBySeek = false;
     }
 
@@ -671,6 +675,7 @@
       this.onLevel = onLevel;
       this.onResync = onResync;
       this.pausedBySeek = false;
+      this.prebufferUntilSec = Math.max(0, Number(startAtSec) || 0);
       this.syncTo(startAtSec != null
         ? startAtSec
         : (this.mediaEl ? (this.mediaEl.currentTime || 0) : 0));
@@ -683,6 +688,12 @@
           return;
         }
         const cur = this.mediaEl.currentTime || 0;
+        // The initial range has already been recognized before playback. Do not
+        // feed it again while the video catches up with the prebuffer cursor.
+        if (cur < this.prebufferUntilSec) {
+          this.onLevel?.(0);
+          return;
+        }
         const target = Math.min(this.durationSec, cur + this.lookaheadSec);
 
         // Large unexpected jump not handled by seek events
