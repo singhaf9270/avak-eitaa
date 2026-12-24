@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.4.3") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.5") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -664,14 +664,16 @@
       this.pausedBySeek = false;
     }
 
-    async start(onChunk, onLevel, onResync) {
+    async start(onChunk, onLevel, onResync, startAtSec) {
       this.stop();
       await this.prepare();
       this.onChunk = onChunk;
       this.onLevel = onLevel;
       this.onResync = onResync;
       this.pausedBySeek = false;
-      this.syncTo(this.mediaEl ? (this.mediaEl.currentTime || 0) : 0);
+      this.syncTo(startAtSec != null
+        ? startAtSec
+        : (this.mediaEl ? (this.mediaEl.currentTime || 0) : 0));
       this.active = true;
 
       const tick = () => {
@@ -1048,6 +1050,21 @@
       });
     }
 
+    async pushAndWait(pcm) {
+      if (!this.worker || this._recovering || !pcm || !pcm.length) return false;
+      // Preserve every preroll sample instead of allowing the live queue to drop audio.
+      while (this.worker && (this.isPushing || this.pendingQueue.length)) {
+        await new Promise((resolve) => setTimeout(resolve, 8));
+      }
+      if (!this.worker || this._recovering) return false;
+      const accepted = this.push(pcm);
+      if (!accepted) return false;
+      while (this.worker && (this.isPushing || this.pendingQueue.length)) {
+        await new Promise((resolve) => setTimeout(resolve, 8));
+      }
+      return !!this.worker;
+    }
+
     push(pcm) {
       if (!this.worker || this._recovering || !pcm || !pcm.length) return false;
       const copy = pcm instanceof Float32Array ? pcm : Float32Array.from(pcm);
@@ -1121,7 +1138,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.0.4.3",
+    version: "1.0.5",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
