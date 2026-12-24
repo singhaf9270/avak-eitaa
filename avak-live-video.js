@@ -523,9 +523,9 @@
         captionBox.classList.remove("has-text", "is-partial");
       } else {
         let wordIndex = 0;
-        captionSpan.innerHTML = seg.text.split(/(\\s+)/).map((part) => {
+        captionSpan.innerHTML = seg.text.split(/(\s+)/).map((part) => {
           if (!part) return "";
-          if (/^\\s+$/.test(part)) return escapeHtml(part);
+          if (/^\s+$/.test(part)) return escapeHtml(part);
           return `<span class="av-cap-word" data-word-index="${wordIndex++}">${escapeHtml(part)}</span>`;
         }).join("");
         captionBox.classList.add("has-text");
