@@ -2,8 +2,16 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.6";
+  const VERSION = "1.0.7";
   const RELEASES = [
+    {
+      version: "1.0.7",
+      date: "2026-12-25",
+      titleFa: "به‌روزرسانی خودکار همراه با نمایش تغییرات",
+      titleEn: "In-App Updates with Release Notes",
+      changesFa: ["اعلان خودکار هنگام انتشار نسخه جدید","نمایش فهرست تغییرات پیش از نصب","نصب نسخه تازه و راه‌اندازی مجدد برنامه","بررسی دوره‌ای نسخه جدید بدون مراجعه دستی به مخزن"],
+      changesEn: ["Automatic notification when a new version is available","Release notes shown before installation","Install the new version and restart the app","Periodic update checks without manually visiting the repository"]
+    },
     {
       version: "1.0.6",
       date: "2026-12-25",
@@ -158,6 +166,100 @@
     else card.appendChild(history);
   }
 
+
+  function addUpdateManager() {
+    if (document.getElementById("avak-update-trigger")) return;
+    const fa = document.documentElement.lang === "fa" || document.documentElement.dir === "rtl";
+    const w = fa ? {
+      update:"به‌روزرسانی جدید", title:"نسخه جدید آواک آماده است", current:"نسخه فعلی", latest:"نسخه جدید",
+      changes:"تغییرات این نسخه", install:"به‌روزرسانی و راه‌اندازی مجدد", later:"بعداً",
+      preparing:"در حال آماده‌سازی به‌روزرسانی…", installed:"نسخه جدید آماده شد؛ برنامه در حال راه‌اندازی مجدد است.",
+      error:"به‌روزرسانی انجام نشد. اتصال اینترنت را بررسی و دوباره تلاش کنید."
+    } : {
+      update:"Update available", title:"A new Avak version is ready", current:"Current version", latest:"New version",
+      changes:"What's new", install:"Install update & restart", later:"Later",
+      preparing:"Preparing update…", installed:"Update ready; restarting Avak…",
+      error:"Update failed. Check your connection and try again."
+    };
+    const trigger=document.createElement("button");
+    trigger.id="avak-update-trigger";trigger.type="button";trigger.className="avak-update-trigger";trigger.hidden=true;
+    trigger.innerHTML='<span class="avak-update-dot"></span><span class="avak-update-label"></span>';
+    trigger.querySelector(".avak-update-label").textContent=w.update;
+    document.body.appendChild(trigger);
+
+    const overlay=document.createElement("div");overlay.className="avak-update-overlay";overlay.hidden=true;
+    overlay.innerHTML=`<section class="avak-update-dialog" role="dialog" aria-modal="true" aria-labelledby="avak-update-title">
+      <button type="button" class="avak-update-close" aria-label="Close">×</button>
+      <div class="avak-update-icon">↻</div><div class="avak-update-eyebrow">AVAK • UPDATE</div>
+      <h2 id="avak-update-title"></h2><div class="avak-update-versions"></div>
+      <h3 class="avak-update-changes"></h3><ul class="avak-update-list"></ul>
+      <p class="avak-update-status" aria-live="polite"></p>
+      <div class="avak-update-actions"><button type="button" class="avak-update-later"></button><button type="button" class="avak-update-install"></button></div>
+    </section>`;
+    document.body.appendChild(overlay);
+    const $=q=>overlay.querySelector(q);
+    $("#avak-update-title").textContent=w.title;$(".avak-update-changes").textContent=w.changes;
+    $(".avak-update-later").textContent=w.later;$(".avak-update-install").textContent=w.install;
+    let registration=null, latest=null, checking=false, installing=false;
+    const cmp=(a,b)=>{const x=String(a).split(".").map(Number),y=String(b).split(".").map(Number);for(let i=0;i<Math.max(x.length,y.length);i++){const d=(x[i]||0)-(y[i]||0);if(d)return d;}return 0;};
+    const status=(s,err=false)=>{$(".avak-update-status").textContent=s||"";$(".avak-update-status").classList.toggle("is-error",err);};
+    const close=()=>{if(!installing)overlay.hidden=true;};
+    function show(data){
+      latest=data;trigger.hidden=false;
+      $(".avak-update-versions").textContent=`${w.current} v${VERSION}  →  ${w.latest} v${data.version}`;
+      const ul=$(".avak-update-list");ul.replaceChildren();
+      (Array.isArray(fa?data.changesFa:data.changesEn)?(fa?data.changesFa:data.changesEn):[]).forEach(item=>{const li=document.createElement("li");li.textContent=String(item);ul.appendChild(li);});
+    }
+    async function check(){
+      if(checking||installing||!navigator.onLine)return;checking=true;
+      try{
+        const r=await fetch("./update-manifest.json?check="+Date.now(),{cache:"no-store"});
+        if(!r.ok)throw Error("manifest");const d=await r.json();
+        if(d.version&&cmp(d.version,VERSION)>0){show(d);if(registration)await registration.update().catch(()=>{});}
+        else{trigger.hidden=true;latest=null;}
+      }catch(_){}finally{checking=false;}
+    }
+    async function install(){
+      if(installing)return;installing=true;const btn=$(".avak-update-install");btn.disabled=true;status(w.preparing);
+      try{
+        if(!("serviceWorker"in navigator))throw Error("unsupported");
+        registration=registration||await navigator.serviceWorker.getRegistration();
+        if(!registration)throw Error("no registration");
+        if(!registration.waiting){
+          await registration.update();
+          if(!registration.waiting){
+            await new Promise((resolve,reject)=>{
+              const timeout=setTimeout(()=>reject(Error("timeout")),30000);
+              const done=()=>{if(registration.waiting){clearTimeout(timeout);registration.removeEventListener("updatefound",found);resolve();}};
+              const found=()=>{const worker=registration.installing;if(worker)worker.addEventListener("statechange",done);};
+              registration.addEventListener("updatefound",found);if(registration.installing)registration.installing.addEventListener("statechange",done);done();
+            });
+          }
+        }
+        const waiting=registration.waiting;if(!waiting)throw Error("no waiting worker");
+        const changed=new Promise(resolve=>navigator.serviceWorker.addEventListener("controllerchange",resolve,{once:true}));
+        waiting.postMessage({type:"SKIP_WAITING"});status(w.installed);
+        await Promise.race([changed,new Promise(resolve=>setTimeout(resolve,12000))]);location.reload();
+      }catch(_){installing=false;btn.disabled=false;status(w.error,true);}
+    }
+    trigger.addEventListener("click",()=>overlay.hidden=false);
+    $(".avak-update-close").addEventListener("click",close);$(".avak-update-later").addEventListener("click",close);
+    $(".avak-update-install").addEventListener("click",install);
+    overlay.addEventListener("click",e=>{if(e.target===overlay)close();});
+    document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!overlay.hidden)close();});
+    if("serviceWorker"in navigator){
+      navigator.serviceWorker.getRegistration().then(reg=>{
+        registration=reg||null;
+        if(registration)registration.addEventListener("updatefound",()=>{
+          const worker=registration.installing;if(!worker)return;
+          worker.addEventListener("statechange",()=>{if(worker.state==="installed"&&navigator.serviceWorker.controller)check();});
+        });
+      }).catch(()=>{});
+    }
+    check();setInterval(check,5*60*1000);window.addEventListener("online",check);
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")check();});
+  }
+
   window.__AVAK_VERSION__ = VERSION;
   let verQueued = false;
   const observer = new MutationObserver(() => {
@@ -170,4 +272,5 @@
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   addHistory();
+  addUpdateManager();
 })();
