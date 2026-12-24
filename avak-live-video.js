@@ -52,6 +52,8 @@
   let lastCommittedText = "";
   let lastCommittedUntil = 0;
   let lastRenderedKey = "";
+  let lastRenderedSegId = null;
+  let lastHighlightedWord = -1;
   let renderTimer = null;
   let seekTimer = null;
   let userScrolledTranscript = false;
@@ -163,7 +165,7 @@
   }
 
   function readPrefs() {
-    const def = { ccVisible: true, fontScale: 1, styleMode: "glass", captionMode: "stable", engine: null, lang: null };
+    const def = { ccVisible: true, fontScale: 1, styleMode: "glass", captionMode: "final", engine: null, lang: null };
     try { return Object.assign(def, JSON.parse(localStorage.getItem(PREFS_KEY) || "{}")); }
     catch { return def; }
   }
@@ -305,9 +307,9 @@
       modeBtn.title = isFinal ? t.modeFinalTip : t.modeStableTip;
       modeBtn.classList.toggle("is-active", isFinal);
     }
-    if (textTrack) {
-      textTrack.mode = prefs.ccVisible && document.fullscreenElement === video ? "showing" : "hidden";
-    }
+    // Captions are drawn by the custom overlay inside the fullscreen stage.
+    // Keep the native browser track hidden to prevent duplicate subtitle layers.
+    if (textTrack) textTrack.mode = "hidden";
   }
 
   function ensureNativeTrack() {
@@ -506,56 +508,44 @@
   function renderCaptions() {
     if (!video || !captionBox || !captionSpan) return;
     const t = video.currentTime || 0;
-    const now = performance.now();
-    const isPlaying = !video.paused && !video.ended;
-
-    let displayText = "";
-    let isPartial = false;
-    let activeSegId = null;
-
-    if (isPrebuffering) {
-      // Keep preroll results hidden until playback begins.
-      displayText = "";
-    } else if (isSeeking) {
-      // While scrubbing, show any already-transcribed segment at the target timestamp immediately
-      const seg = findSegmentAt(t);
-      if (seg) {
-        displayText = seg.text;
-        activeSegId = seg.id;
-      }
-    } else if (active && isPlaying && partialText) {
-      displayText = partialText;
-      isPartial = true;
-    } else if (active && lastCommittedText && now < lastCommittedUntil) {
-      displayText = lastCommittedText;
-      const last = segments[segments.length - 1];
-      activeSegId = last ? last.id : null;
-    } else {
-      const seg = findSegmentAt(t);
-      if (seg) {
-        displayText = seg.text;
-        activeSegId = seg.id;
-      } else if (active && partialText) {
-        displayText = partialText;
-        isPartial = true;
-      }
-    }
-
+    // Show finalized, timestamped sentences only; never render partial hypotheses.
+    const seg = isPrebuffering ? null : findSegmentAt(t);
+    const activeSegId = seg ? seg.id : null;
     highlightActiveRow(activeSegId);
 
-    const renderKey = `${isPartial ? "P" : "F"}:${displayText}`;
-    if (renderKey === lastRenderedKey) return;
-    lastRenderedKey = renderKey;
-
-    if (!displayText) {
-      captionSpan.textContent = "";
-      captionBox.classList.remove("has-text", "is-partial");
-      return;
+    const renderKey = seg ? `${seg.id}:${seg.text}` : "";
+    if (renderKey !== lastRenderedKey) {
+      lastRenderedKey = renderKey;
+      lastRenderedSegId = seg ? seg.id : null;
+      lastHighlightedWord = -1;
+      if (!seg) {
+        captionSpan.textContent = "";
+        captionBox.classList.remove("has-text", "is-partial");
+      } else {
+        let wordIndex = 0;
+        captionSpan.innerHTML = seg.text.split(/(\\s+)/).map((part) => {
+          if (!part) return "";
+          if (/^\\s+$/.test(part)) return escapeHtml(part);
+          return `<span class="av-cap-word" data-word-index="${wordIndex++}">${escapeHtml(part)}</span>`;
+        }).join("");
+        captionBox.classList.add("has-text");
+        captionBox.classList.remove("is-partial");
+      }
     }
 
-    captionSpan.textContent = displayText;
-    captionBox.classList.add("has-text");
-    captionBox.classList.toggle("is-partial", isPartial);
+    if (seg && lastRenderedSegId === seg.id) {
+      const words = captionSpan.querySelectorAll(".av-cap-word");
+      if (words.length) {
+        // Word timing is estimated evenly across the finalized sentence interval.
+        const duration = Math.max(0.5, seg.end - seg.start);
+        const progress = Math.max(0, Math.min(0.999, (t - seg.start) / duration));
+        const activeWord = Math.min(words.length - 1, Math.floor(progress * words.length));
+        if (activeWord !== lastHighlightedWord) {
+          words.forEach((word, index) => word.classList.toggle("is-current", index === activeWord));
+          lastHighlightedWord = activeWord;
+        }
+      }
+    }
   }
 
   function startRenderLoop() {
