@@ -2,10 +2,10 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.7";
+  const VERSION = "1.0.8";
   const RELEASES = [
     {
-      version: "1.0.7",
+      version: "1.0.8",
       date: "2026-12-25",
       titleFa: "به‌روزرسانی خودکار همراه با نمایش تغییرات",
       titleEn: "In-App Updates with Release Notes",
