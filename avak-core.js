@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.0") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.1") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -1176,7 +1176,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.1.0",
+    version: "1.1.1",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
