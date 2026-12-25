@@ -2,8 +2,24 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.9";
+  const VERSION = "1.1.0";
   const RELEASES = [
+    {
+      version: "1.1.0",
+      date: "2026-12-25",
+      titleFa: "انتخاب مستقل مدل فارسی TinyASR یا Shenava",
+      titleEn: "Selectable Persian TinyASR or Shenava Model",
+      changesFa: [
+        "بازگشت مدل اصلی TinyASR به‌عنوان گزینه مستقل و پیش‌فرض",
+        "افزودن انتخاب Shenava Rizeh v1.6 در تنظیمات مدل تشخیص فارسی",
+        "دانلود و ذخیره جداگانه مدل انتخابی و استفاده از همان انتخاب در زیرنویس ویدئو"
+      ],
+      changesEn: [
+        "Restored the original TinyASR model as a separate default option",
+        "Added Shenava Rizeh v1.6 to Persian recognition model settings",
+        "Downloads and caches the selected model separately and reuses the choice for video captions"
+      ]
+    },
     {
       version: "1.0.9",
       date: "2026-12-25",
