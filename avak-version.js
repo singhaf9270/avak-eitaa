@@ -2,8 +2,26 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.1";
+  const VERSION = "1.1.2";
   const RELEASES = [
+    {
+      version: "1.1.2",
+      date: "2026-12-25",
+      titleFa: "انتخاب خودکار مدل بر اساس زبان تشخیص",
+      titleEn: "Automatic Model Selection by Recognition Language",
+      changesFa: [
+        "حذف انتخابگر جداگانه مدل فارسی؛ انتخاب زبان تنها مرجع تعیین مدل است",
+        "با انتخاب فارسی، مدل Shenava به‌صورت خودکار دانلود و استفاده می‌شود",
+        "در حالت فارسی و انگلیسی، مدل دوزبانه TinyASR دانلود می‌شود",
+        "هماهنگ‌سازی دانلود مدل در تبدیل فایل، ضبط زنده و زیرنویس ویدئو"
+      ],
+      changesEn: [
+        "Removed the separate Persian model selector; recognition language now determines the model",
+        "Persian mode automatically downloads and uses Shenava",
+        "Persian + English mode downloads the bilingual TinyASR model",
+        "Aligned model downloads across file transcription, live recording, and video captions"
+      ]
+    },
     {
       version: "1.1.1",
       date: "2026-12-25",
