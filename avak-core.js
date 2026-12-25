@@ -243,12 +243,12 @@
           postMessage({ type: "started", gen: currentGen });
         } else if (m.type === "push") {
           if (!S || (m.gen != null && m.gen !== currentGen)) {
-            postMessage({ type: "pushed", events: [], gen: m.gen });
+            postMessage({ type: "pushed", events: [], gen: m.gen, timelineEndSec: m.timelineEndSec });
             return;
           }
           const pcm = m.pcm;
           const jsonStr = withPcm(pcm, (p) => str(x.tinyasr_session_push(S, p, pcm.length)));
-          postMessage({ type: "pushed", events: parseEvents(jsonStr), gen: currentGen });
+          postMessage({ type: "pushed", events: parseEvents(jsonStr), gen: currentGen, timelineEndSec: m.timelineEndSec });
         } else if (m.type === "stop") {
           let events = [];
           const gen = m.gen != null ? m.gen : currentGen;
@@ -716,7 +716,7 @@
           const slice = this.mono.slice(startIdx, endIdx);
           const rms = computeRms(slice);
           this.onLevel?.(rms);
-          this.onChunk?.(slice, rms);
+          this.onChunk?.(slice, rms, this.fedSec - (endIdx - startIdx) / TARGET_SAMPLE_RATE, this.fedSec);
         }
       };
 
@@ -904,6 +904,7 @@
       this.worker = null;
       this.workerUrl = null;
       this.onEvent = null;
+      this.lastProcessedTimeSec = null;
       this.loadedKey = "";
       this._bundleBackup = null;
       this._lastLang = "fa";
@@ -1001,6 +1002,7 @@
         this.isPushing = false;
         this._clearWatchdog();
         if (msg.gen === this.sessionGen && Array.isArray(msg.events)) {
+          if (Number.isFinite(msg.timelineEndSec)) this.lastProcessedTimeSec = msg.timelineEndSec;
           msg.events.forEach((item) => this.onEvent?.(item));
         }
         this._flushQueue();
@@ -1061,14 +1063,14 @@
       });
     }
 
-    async pushAndWait(pcm) {
+    async pushAndWait(pcm, timelineEndSec) {
       if (!this.worker || this._recovering || !pcm || !pcm.length) return false;
       // Preserve every preroll sample instead of allowing the live queue to drop audio.
       while (this.worker && (this.isPushing || this.pendingQueue.length)) {
         await new Promise((resolve) => setTimeout(resolve, 8));
       }
       if (!this.worker || this._recovering) return false;
-      const accepted = this.push(pcm);
+      const accepted = this.push(pcm, timelineEndSec);
       if (!accepted) return false;
       while (this.worker && (this.isPushing || this.pendingQueue.length)) {
         await new Promise((resolve) => setTimeout(resolve, 8));
@@ -1076,15 +1078,15 @@
       return !!this.worker;
     }
 
-    push(pcm) {
+    push(pcm, timelineEndSec) {
       if (!this.worker || this._recovering || !pcm || !pcm.length) return false;
       const copy = pcm instanceof Float32Array ? pcm : Float32Array.from(pcm);
       // Bound pending queue so stale audio NEVER builds up
       while (this.pendingQueue.length > 0 && this.pendingSamples + copy.length > this.maxPendingSamples) {
         const dropped = this.pendingQueue.shift();
-        this.pendingSamples -= dropped.length;
+        this.pendingSamples -= dropped.pcm.length;
       }
-      this.pendingQueue.push(copy);
+      this.pendingQueue.push({ pcm: copy, timelineEndSec: Number.isFinite(timelineEndSec) ? timelineEndSec : null });
       this.pendingSamples += copy.length;
       if (!this.isPushing) {
         this._flushQueue();
@@ -1095,21 +1097,25 @@
     _flushQueue() {
       if (!this.worker || this._recovering || this.isPushing || this.pendingQueue.length === 0) return;
       let merged;
+      let timelineEndSec = null;
       if (this.pendingQueue.length === 1) {
-        merged = this.pendingQueue.shift();
+        const item = this.pendingQueue.shift();
+        merged = item.pcm;
+        timelineEndSec = item.timelineEndSec;
       } else {
         merged = new Float32Array(this.pendingSamples);
         let off = 0;
-        for (const c of this.pendingQueue) {
-          merged.set(c, off);
-          off += c.length;
+        for (const item of this.pendingQueue) {
+          merged.set(item.pcm, off);
+          off += item.pcm.length;
+          if (Number.isFinite(item.timelineEndSec)) timelineEndSec = item.timelineEndSec;
         }
         this.pendingQueue.length = 0;
       }
       this.pendingSamples = 0;
       this.isPushing = true;
       this._armWatchdog();
-      this.worker.postMessage({ type: "push", pcm: merged, gen: this.sessionGen }, [merged.buffer]);
+      this.worker.postMessage({ type: "push", pcm: merged, gen: this.sessionGen, timelineEndSec }, [merged.buffer]);
     }
 
     stop(abort = false) {
