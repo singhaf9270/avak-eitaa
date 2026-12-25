@@ -1035,6 +1035,7 @@
       if (!this.worker) return Promise.resolve();
       this.clearPending();
       this.isPushing = false;
+      this.lastProcessedTimeSec = null;
       this._lastLang = lang || "fa";
       this.sessionGen++;
       const gen = this.sessionGen;
@@ -1049,6 +1050,7 @@
     resetInstant(lang) {
       if (!this.worker) return Promise.resolve();
       this.clearPending();
+      this.lastProcessedTimeSec = null;
       this._lastLang = lang || this._lastLang || "fa";
       this.sessionGen++;
       const gen = this.sessionGen;
