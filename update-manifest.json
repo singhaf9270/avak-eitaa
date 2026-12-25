@@ -1,16 +1,16 @@
 {
-  "version": "1.0.8",
+  "version": "1.0.9",
   "date": "2026-12-25",
-  "titleFa": "اصلاح هماهنگی زیرنویس در حالت آفلاین",
-  "titleEn": "Offline Subtitle Synchronization Fix",
+  "titleFa": "افزودن موتور آفلاین تخصصی فارسی Shenava",
+  "titleEn": "Added Shenava Offline Persian Speech Engine",
   "changesFa": [
-    "ثبت زمان واقعی بخش‌های صوتی پردازش‌شده از روی خط زمانی ویدئو",
-    "هماهنگی بهتر زمان پایان جمله‌های تشخیص‌داده‌شده با پخش ویدئو",
-    "بهبود زمان شروع جمله‌ها در حالت فقط جملات قطعی"
+    "افزوده‌شدن مدل Shenava Rizeh v1.6 برای تشخیص گفتار فارسی",
+    "دانلود مدل هنگام نیاز و ذخیره برای استفاده آفلاین بعدی",
+    "حفظ مدل قبلی برای انگلیسی و حالت دوزبانه"
   ],
   "changesEn": [
-    "Track processed audio chunks against the video timeline",
-    "Align finalized offline captions more closely with video playback",
-    "Improve sentence start timing in final-only caption mode"
+    "Added Shenava Rizeh v1.6 for Persian speech recognition",
+    "Downloads the model on demand and caches it for offline use",
+    "Keeps the existing model for English and bilingual mode"
   ]
 }
