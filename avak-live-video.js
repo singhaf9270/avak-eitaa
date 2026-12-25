@@ -357,7 +357,11 @@
   function updateMonotonicPartial(ev) {
     const mode = readPrefs().captionMode || "stable";
     if (mode === "final") {
-      // Commit-only mode: zero partial flicker
+      // Even in final-only mode, use the first ASR partial to anchor sentence timing.
+      if (speechStartTime == null) {
+        const audioTime = Number.isFinite(asr?.lastProcessedTimeSec) ? asr.lastProcessedTimeSec : (video ? video.currentTime || 0 : 0);
+        speechStartTime = Math.max(0, audioTime - 1.1);
+      }
       if (partialText) clearLivePartial();
       return;
     }
@@ -611,14 +615,16 @@
       // Finalize cleanly — locked forever once committed!
       const finalTxt = String(ev.text || "").trim();
       if (finalTxt) {
-        if (isPrebuffering) {
-          const start = Math.max(prebufferCommittedUntil, prebufferCursor - 2.8);
-          const end = Math.max(start + 0.9, prebufferCursor);
-          prebufferCommittedUntil = end;
-          pushCommittedSegment(finalTxt, start, end);
-        } else {
-          pushCommittedSegment(finalTxt, null, null);
-        }
+        const audioEnd = Number.isFinite(asr?.lastProcessedTimeSec)
+          ? asr.lastProcessedTimeSec
+          : (isPrebuffering ? prebufferCursor : (video.currentTime || 0));
+        const fallbackStart = Math.max(0, audioEnd - 2.8);
+        const start = speechStartTime != null
+          ? Math.min(audioEnd - 0.35, speechStartTime)
+          : Math.max(prebufferCommittedUntil, fallbackStart);
+        const end = Math.max(start + 0.6, audioEnd);
+        prebufferCommittedUntil = end;
+        pushCommittedSegment(finalTxt, start, end);
       } else {
         clearLivePartial();
       }
@@ -824,10 +830,11 @@
     renderCaptions();
   }
 
-  function handleIncomingPcm(chunk, rms) {
+  function handleIncomingPcm(chunk, rms, sourceStartSec, sourceEndSec) {
     if (!active || isSeeking) return;
     if (active.mode === "offline") {
-      asr?.push(chunk);
+      const timelineEnd = Number.isFinite(sourceEndSec) ? sourceEndSec : (video ? video.currentTime || 0 : 0);
+      asr?.push(chunk, timelineEnd);
     } else {
       if (!apiSamples.length) {
         apiChunkStartTime = Math.max(0, (video ? video.currentTime : 0) - chunk.length / RATE);
@@ -916,7 +923,7 @@
                 if (!active || !video) throw new Error("Prebuffer cancelled");
                 const end = Math.min(endSample, offset + chunkSamples);
                 prebufferCursor = end / RATE;
-                await asr.pushAndWait(decodedFeeder.mono.slice(offset, end));
+                await asr.pushAndWait(decodedFeeder.mono.slice(offset, end), prebufferCursor);
               }
             } else if (mode === "api") {
               const samples = decodedFeeder.mono.slice(0, endSample);
@@ -945,8 +952,10 @@
             () => {
               // Silent fallback resync if jump happened without seek events
               if (isSeeking || !active) return;
+              speechStartTime = null;
               clearLivePartial();
               if (active.mode === "offline" && asr) {
+                speechStartTime = null;
                 asr.resetInstant(active.language).catch(() => {});
               } else if (active.mode === "api") {
                 apiSamples = [];
