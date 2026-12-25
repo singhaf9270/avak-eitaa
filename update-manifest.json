@@ -1,18 +1,18 @@
 {
-  "version": "1.1.2",
+  "version": "1.1.3",
   "date": "2026-12-25",
-  "titleFa": "انتخاب خودکار مدل بر اساس زبان تشخیص",
-  "titleEn": "Automatic Model Selection by Recognition Language",
+  "titleFa": "تفکیک مدل فارسی TinyASR و موتور شنوا",
+  "titleEn": "Separate TinyASR Persian, Bilingual, and Shenava Modes",
   "changesFa": [
-    "حذف انتخابگر جداگانه مدل فارسی؛ انتخاب زبان تنها مرجع تعیین مدل است",
-    "با انتخاب فارسی، مدل Shenava به‌صورت خودکار دانلود و استفاده می‌شود",
-    "در حالت فارسی و انگلیسی، مدل دوزبانه TinyASR دانلود می‌شود",
-    "هماهنگ‌سازی دانلود مدل در تبدیل فایل، ضبط زنده و زیرنویس ویدئو"
+    "افزودن مدل مستقل فارسی TinyASR در کنار مدل فارسی و انگلیسی",
+    "افزودن شنوا به‌عنوان حالت مستقل تشخیص فارسی",
+    "نمایش انتخاب زبان فقط در حالت TinyASR و پنهان‌کردن آن در حالت شنوا",
+    "هماهنگ‌سازی انتخاب مدل در تبدیل فایل، ضبط زنده و زیرنویس ویدئو"
   ],
   "changesEn": [
-    "Removed the separate Persian model selector; recognition language now determines the model",
-    "Persian mode automatically downloads and uses Shenava",
-    "Persian + English mode downloads the bilingual TinyASR model",
-    "Aligned model downloads across file transcription, live recording, and video captions"
+    "Added the standalone TinyASR Persian model alongside Persian-English",
+    "Added Shenava as an independent Persian recognition mode",
+    "Show language selection for TinyASR and hide it in Shenava mode",
+    "Aligned model selection across file transcription, live recording, and video captions"
   ]
 }
