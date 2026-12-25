@@ -259,7 +259,7 @@
         return;
       }
       const s = document.createElement("script");
-      s.src = "./avak-core.js?v=1.1.1";
+      s.src = "./avak-core.js?v=1.1.2";
       s.onload = () => resolve();
       s.onerror = () => resolve();
       document.head.appendChild(s);
