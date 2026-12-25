@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.2") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.3") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -33,6 +33,14 @@
       gzipped: true,
       approxBytes: 30100000,
     },
+    fa: {
+      id: "fa.tzf",
+      label: "مدل فارسی TinyASR",
+      labelEn: "TinyASR Persian Model",
+      url: `${REPO_RAW}/models/fa.tzf.gz`,
+      gzipped: true,
+      approxBytes: 35800000,
+    },
     "shenava-fa": {
       id: "shenava-rizeh-v1.6.tzf",
       label: "مدل فارسی Shenava Rizeh v1.6",
@@ -44,8 +52,9 @@
   };
 
   const LANGUAGE_MODEL_MAP = {
-    fa: "shenava-fa",
-    "fa-ir": "shenava-fa",
+    fa: "fa",
+    "fa-ir": "fa",
+    "shenava-fa": "shenava-fa",
     en: "en-fa",
     "en-us": "en-fa",
     "en-gb": "en-fa",
@@ -57,7 +66,8 @@
 
   function getModelKeyForLang(lang) {
     const raw = String(lang || "fa").trim().toLowerCase();
-    if (raw === "fa" || raw === "fa-ir") return "shenava-fa";
+    if (raw === "fa" || raw === "fa-ir") return "fa";
+    if (raw === "shenava-fa") return "shenava-fa";
     if (raw === "fa,en" || raw === "fa-en" || raw === "en-fa" || raw === "auto") return "en-fa";
     return LANGUAGE_MODEL_MAP[raw] || "en-fa";
   }
@@ -1172,7 +1182,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.1.2",
+    version: "1.1.3",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
