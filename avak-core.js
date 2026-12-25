@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.5") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.9") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -33,11 +33,19 @@
       gzipped: true,
       approxBytes: 30100000,
     },
+    "shenava-fa": {
+      id: "shenava-rizeh-v1.6.tzf",
+      label: "مدل فارسی Shenava Rizeh v1.6",
+      labelEn: "Shenava Rizeh v1.6 Persian Model",
+      url: "https://huggingface.co/Reza2kn/Shenava-Rizeh-v1.6/resolve/main/shenava-rizeh-v1.6.tzf",
+      gzipped: false,
+      approxBytes: 34600000,
+    },
   };
 
   const LANGUAGE_MODEL_MAP = {
-    fa: "en-fa",
-    "fa-ir": "en-fa",
+    fa: "shenava-fa",
+    "fa-ir": "shenava-fa",
     en: "en-fa",
     "en-us": "en-fa",
     "en-gb": "en-fa",
@@ -1157,7 +1165,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.0.5",
+    version: "1.0.9",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
