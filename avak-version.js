@@ -2,8 +2,24 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.0.8";
+  const VERSION = "1.0.9";
   const RELEASES = [
+    {
+      version: "1.0.9",
+      date: "2026-12-25",
+      titleFa: "افزودن موتور تخصصی فارسی Shenava Rizeh",
+      titleEn: "Added Shenava Rizeh Persian ASR Engine",
+      changesFa: [
+        "افزوده‌شدن مدل آفلاین Shenava Rizeh v1.6 برای زبان فارسی",
+        "دانلود مدل فقط هنگام نیاز و نگهداری آن برای استفاده‌های بعدی به‌صورت آفلاین",
+        "حفظ مدل فعلی برای انگلیسی و حالت دوزبانه"
+      ],
+      changesEn: [
+        "Added the offline Shenava Rizeh v1.6 model for Persian",
+        "Downloads the model on demand and keeps it cached for future offline use",
+        "Keeps the existing model for English and bilingual mode"
+      ]
+    },
     {
       version: "1.0.8",
       date: "2026-12-25",
