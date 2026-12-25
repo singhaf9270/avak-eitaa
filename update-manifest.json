@@ -1,18 +1,16 @@
 {
-  "version": "1.0.7",
+  "version": "1.0.8",
   "date": "2026-12-25",
-  "titleFa": "به‌روزرسانی خودکار همراه با نمایش تغییرات",
-  "titleEn": "In-App Updates with Release Notes",
+  "titleFa": "اصلاح هماهنگی زیرنویس در حالت آفلاین",
+  "titleEn": "Offline Subtitle Synchronization Fix",
   "changesFa": [
-    "اعلان خودکار هنگام انتشار نسخه جدید",
-    "نمایش فهرست تغییرات پیش از نصب",
-    "نصب نسخه تازه و راه‌اندازی مجدد برنامه",
-    "بررسی دوره‌ای نسخه جدید بدون مراجعه دستی به مخزن"
+    "ثبت زمان واقعی بخش‌های صوتی پردازش‌شده از روی خط زمانی ویدئو",
+    "هماهنگی بهتر زمان پایان جمله‌های تشخیص‌داده‌شده با پخش ویدئو",
+    "بهبود زمان شروع جمله‌ها در حالت فقط جملات قطعی"
   ],
   "changesEn": [
-    "Automatic notification when a new version is available",
-    "Release notes shown before installation",
-    "Install the new version and restart the app",
-    "Periodic update checks without manually visiting the repository"
+    "Track processed audio chunks against the video timeline",
+    "Align finalized offline captions more closely with video playback",
+    "Improve sentence start timing in final-only caption mode"
   ]
 }
