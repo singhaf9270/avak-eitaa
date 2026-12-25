@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.0.9") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.0") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -44,8 +44,8 @@
   };
 
   const LANGUAGE_MODEL_MAP = {
-    fa: "shenava-fa",
-    "fa-ir": "shenava-fa",
+    fa: "en-fa",
+    "fa-ir": "en-fa",
     en: "en-fa",
     "en-us": "en-fa",
     "en-gb": "en-fa",
@@ -54,6 +54,17 @@
     "fa,en": "en-fa",
     auto: "en-fa",
   };
+
+  function getModelKeyForLang(lang) {
+    const raw = String(lang || "fa").trim().toLowerCase();
+    if (raw.startsWith("fa")) {
+      try {
+        const prefs = JSON.parse(localStorage.getItem("avak_eitaa_pro_settings_v2") || "{}");
+        if (prefs.persianAsrModel === "shenava-fa") return "shenava-fa";
+      } catch {}
+    }
+    return LANGUAGE_MODEL_MAP[raw] || "en-fa";
+  }
 
   function normalizeLang(lang) {
     const raw = String(lang || "fa").trim().toLowerCase();
@@ -378,7 +389,7 @@
     }
     async hasCachedAssets(lang = "fa") {
       try {
-        const packKey = LANGUAGE_MODEL_MAP[String(lang).toLowerCase()] || "en-fa";
+        const packKey = getModelKeyForLang(lang);
         const [a, b, c] = await Promise.all([
           this.getRecord(TINYASR_ASSETS.wasm.id),
           this.getRecord(TINYASR_ASSETS.vad.id),
@@ -446,7 +457,7 @@
       return data;
     }
     async loadAssetsForLang(lang, onProgress) {
-      const packKey = LANGUAGE_MODEL_MAP[String(lang || "fa").toLowerCase()] || "en-fa";
+      const packKey = getModelKeyForLang(lang);
       const list = [TINYASR_ASSETS.wasm, TINYASR_ASSETS.vad, TINYASR_ASSETS[packKey]];
       const isFa = document.documentElement.lang === "fa" || document.documentElement.dir === "rtl";
 
@@ -1165,7 +1176,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.0.9",
+    version: "1.1.0",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
