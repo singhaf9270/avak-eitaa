@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.1") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.2") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -44,8 +44,8 @@
   };
 
   const LANGUAGE_MODEL_MAP = {
-    fa: "en-fa",
-    "fa-ir": "en-fa",
+    fa: "shenava-fa",
+    "fa-ir": "shenava-fa",
     en: "en-fa",
     "en-us": "en-fa",
     "en-gb": "en-fa",
@@ -57,12 +57,8 @@
 
   function getModelKeyForLang(lang) {
     const raw = String(lang || "fa").trim().toLowerCase();
-    if (raw.startsWith("fa")) {
-      try {
-        const prefs = JSON.parse(localStorage.getItem("avak_eitaa_pro_settings_v2") || "{}");
-        if (prefs.persianAsrModel === "shenava-fa") return "shenava-fa";
-      } catch {}
-    }
+    if (raw === "fa" || raw === "fa-ir") return "shenava-fa";
+    if (raw === "fa,en" || raw === "fa-en" || raw === "en-fa" || raw === "auto") return "en-fa";
     return LANGUAGE_MODEL_MAP[raw] || "en-fa";
   }
 
@@ -1176,7 +1172,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.1.1",
+    version: "1.1.2",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
