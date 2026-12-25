@@ -609,8 +609,12 @@
     if (!active || !video || isSeeking) return;
 
     if (ev.type === "partial") {
-      // Partial hypotheses are intentionally hidden during the initial prebuffer.
-      if (!isPrebuffering) updateMonotonicPartial(ev);
+      // Keep a timestamp anchor even while the initial buffer hides partial text.
+      if (isPrebuffering && speechStartTime == null) {
+        speechStartTime = Math.max(prebufferCommittedUntil, prebufferCursor - 1.1, 0);
+      } else if (!isPrebuffering) {
+        updateMonotonicPartial(ev);
+      }
     } else if (ev.type === "commit") {
       // Finalize cleanly — locked forever once committed!
       const finalTxt = String(ev.text || "").trim();
