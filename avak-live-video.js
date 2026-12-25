@@ -89,7 +89,8 @@
     noCore: "موتور آفلاین TinyASR بارگذاری نشد. فایل avak-core.js را بررسی کنید.",
     noApi: "پروفایل API تنظیم نشده است. حالت آفلاین را انتخاب کنید یا در تنظیمات API وارد کنید.",
     error: "خطا",
-    engineOffline: "آفلاین (زنده)",
+    engineOffline: "TinyASR",
+    engineShenava: "شنوا (فارسی)",
     engineApi: "سرویس API",
     langFa: "فارسی",
     langEn: "انگلیسی",
@@ -129,7 +130,8 @@
     noCore: "Offline TinyASR core failed to load. Check avak-core.js.",
     noApi: "API profile is not configured. Switch to Offline mode or configure API in Settings.",
     error: "Error",
-    engineOffline: "Offline (Live)",
+    engineOffline: "TinyASR",
+    engineShenava: "Shenava (Persian)",
     engineApi: "API Mode",
     langFa: "Persian",
     langEn: "English",
@@ -259,7 +261,7 @@
         return;
       }
       const s = document.createElement("script");
-      s.src = "./avak-core.js?v=1.1.2";
+      s.src = "./avak-core.js?v=1.1.3";
       s.onload = () => resolve();
       s.onerror = () => resolve();
       document.head.appendChild(s);
@@ -765,7 +767,7 @@
     const prefs = readPrefs();
     if (prefs.engine) return prefs.engine;
     const appCfg = readAppSettings();
-    return appCfg.engineMode === "api" ? "api" : "offline";
+    return appCfg.engineMode === "api" ? "api" : appCfg.engineMode === "shenava" ? "shenava" : "offline";
   }
 
   function getSelectedLang() {
@@ -773,7 +775,7 @@
     const prefs = readPrefs();
     if (prefs.lang) return prefs.lang;
     const appCfg = readAppSettings();
-    return appCfg.language || "fa";
+    return engineSelect && engineSelect.value === "shenava" ? "fa" : (appCfg.language || "fa");
   }
 
   function getApiProfile() {
@@ -836,7 +838,7 @@
 
   function handleIncomingPcm(chunk, rms, sourceStartSec, sourceEndSec) {
     if (!active || isSeeking) return;
-    if (active.mode === "offline") {
+    if (active.mode !== "api") {
       const timelineEnd = Number.isFinite(sourceEndSec) ? sourceEndSec : (video ? video.currentTime || 0 : 0);
       asr?.push(chunk, timelineEnd);
     } else {
@@ -861,7 +863,7 @@
     setHint("");
 
     const mode = getSelectedEngine();
-    const lang = getSelectedLang();
+    const lang = mode === "shenava" ? "fa" : getSelectedLang();
     savePrefs({ engine: mode, lang });
 
     try {
@@ -877,10 +879,11 @@
       } else {
         setStatus(T().loading, "loading");
         const mgr = new core.WebModelManager();
-        const cached = await mgr.hasCachedAssets(lang);
+        const modelLang = mode === "shenava" ? "shenava-fa" : lang;
+        const cached = await mgr.hasCachedAssets(modelLang);
         if (!cached) setProgress(true, 2, T().downloading);
 
-        const bundle = await mgr.loadAssetsForLang(lang, ({ label, percent }) => {
+        const bundle = await mgr.loadAssetsForLang(modelLang, ({ label, percent }) => {
           setProgress(true, percent, label);
           setStatus(`${label} (${percent}%)`, "loading");
         });
@@ -889,7 +892,7 @@
         if (!asr) asr = new core.WebTinyAsr();
         asr.onEvent = handleAsrEvent;
         await asr.load(bundle);
-        await asr.start(lang);
+        await asr.start(mode === "shenava" ? "fa" : lang);
       }
 
       active = { mode, language: lang, profile };
@@ -958,7 +961,7 @@
               if (isSeeking || !active) return;
               speechStartTime = null;
               clearLivePartial();
-              if (active.mode === "offline" && asr) {
+              if (active.mode !== "api" && asr) {
                 speechStartTime = null;
                 asr.resetInstant(active.language).catch(() => {});
               } else if (active.mode === "api") {
@@ -1051,7 +1054,7 @@
       apiQueue = [];
       apiChunkStartTime = targetSec;
 
-      if (active.mode === "offline" && asr) {
+      if (active.mode !== "api" && asr) {
         await asr.resetInstant(active.language).catch(() => {});
       }
 
@@ -1165,7 +1168,7 @@
     const t = T();
     const prefs = readPrefs();
     const appCfg = readAppSettings();
-    const initEngine = prefs.engine || (appCfg.engineMode === "api" ? "api" : "offline");
+    const initEngine = appCfg.engineMode === "shenava" ? "shenava" : (prefs.engine || (appCfg.engineMode === "api" ? "api" : "offline"));
     const initLang = prefs.lang || appCfg.language || "fa";
 
     root = document.createElement("section");
@@ -1218,6 +1221,7 @@
           <div class="av-lv-selects">
             <select class="av-lv-select av-lv-engine" aria-label="Engine">
               <option value="offline" ${initEngine === "offline" ? "selected" : ""}>${escapeHtml(t.engineOffline)}</option>
+              <option value="shenava" ${initEngine === "shenava" ? "selected" : ""}>${escapeHtml(t.engineShenava)}</option>
               <option value="api" ${initEngine === "api" ? "selected" : ""}>${escapeHtml(t.engineApi)}</option>
             </select>
             <select class="av-lv-select av-lv-lang" aria-label="Language">
@@ -1277,6 +1281,7 @@
     transcriptCount = root.querySelector(".av-lv-count");
     engineSelect = root.querySelector(".av-lv-engine");
     langSelect = root.querySelector(".av-lv-lang");
+    if (langSelect) langSelect.hidden = engineSelect.value === "shenava";
     modeBtn = root.querySelector(".av-lv-mode");
     ccBtn = root.querySelector(".av-lv-cc");
     fsBtn = root.querySelector(".av-lv-fs");
@@ -1290,6 +1295,7 @@
     root.querySelector(".av-lv-close-btn").addEventListener("click", () => cleanup());
 
     engineSelect.addEventListener("change", async () => {
+      if (langSelect) langSelect.hidden = engineSelect.value === "shenava";
       savePrefs({ engine: engineSelect.value });
       if (active) {
         await stopSession(true);
@@ -1301,7 +1307,7 @@
       savePrefs({ lang: langSelect.value });
       if (active) {
         active.language = langSelect.value;
-        if (active.mode === "offline" && asr) {
+        if (active.mode !== "api" && asr) {
           await asr.resetInstant(langSelect.value).catch(() => {});
         }
       }
