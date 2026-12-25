@@ -1,16 +1,16 @@
 {
-  "version": "1.0.9",
+  "version": "1.1.0",
   "date": "2026-12-25",
-  "titleFa": "افزودن موتور آفلاین تخصصی فارسی Shenava",
-  "titleEn": "Added Shenava Offline Persian Speech Engine",
+  "titleFa": "انتخاب مستقل مدل فارسی TinyASR یا Shenava",
+  "titleEn": "Selectable Persian TinyASR or Shenava Model",
   "changesFa": [
-    "افزوده‌شدن مدل Shenava Rizeh v1.6 برای تشخیص گفتار فارسی",
-    "دانلود مدل هنگام نیاز و ذخیره برای استفاده آفلاین بعدی",
-    "حفظ مدل قبلی برای انگلیسی و حالت دوزبانه"
+    "بازگشت مدل اصلی TinyASR به‌عنوان گزینه مستقل و پیش‌فرض",
+    "افزودن انتخاب Shenava Rizeh v1.6 در تنظیمات مدل تشخیص فارسی",
+    "دانلود و ذخیره جداگانه مدل انتخابی و استفاده از همان انتخاب در زیرنویس ویدئو"
   ],
   "changesEn": [
-    "Added Shenava Rizeh v1.6 for Persian speech recognition",
-    "Downloads the model on demand and caches it for offline use",
-    "Keeps the existing model for English and bilingual mode"
+    "Restored the original TinyASR model as a separate default option",
+    "Added Shenava Rizeh v1.6 to Persian recognition model settings",
+    "Downloads and caches the selected model separately and reuses the choice for video captions"
   ]
 }
