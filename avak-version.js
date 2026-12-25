@@ -2,8 +2,26 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.2";
+  const VERSION = "1.1.3";
   const RELEASES = [
+    {
+      version: "1.1.3",
+      date: "2026-12-25",
+      titleFa: "تفکیک مدل فارسی TinyASR و موتور شنوا",
+      titleEn: "Separate TinyASR Persian, Bilingual, and Shenava Modes",
+      changesFa: [
+        "افزودن مدل مستقل فارسی TinyASR در کنار مدل فارسی و انگلیسی",
+        "افزودن شنوا به‌عنوان حالت مستقل تشخیص فارسی",
+        "نمایش انتخاب زبان فقط در حالت TinyASR و پنهان‌کردن آن در حالت شنوا",
+        "هماهنگ‌سازی انتخاب مدل در تبدیل فایل، ضبط زنده و زیرنویس ویدئو"
+      ],
+      changesEn: [
+        "Added the standalone TinyASR Persian model alongside Persian-English",
+        "Added Shenava as an independent Persian recognition mode",
+        "Show language selection for TinyASR and hide it in Shenava mode",
+        "Aligned model selection across file transcription, live recording, and video captions"
+      ]
+    },
     {
       version: "1.1.2",
       date: "2026-12-25",
