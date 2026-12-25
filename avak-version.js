@@ -2,8 +2,24 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.0";
+  const VERSION = "1.1.1";
   const RELEASES = [
+    {
+      version: "1.1.1",
+      date: "2026-12-25",
+      titleFa: "هماهنگی انتخاب زبان تشخیص با مدل گفتار",
+      titleEn: "Aligned Recognition Language with Speech Model",
+      changesFa: [
+        "حذف ابهام بین انتخاب زبان و انتخاب مدل؛ این دو تنظیم مستقل باقی می‌مانند",
+        "با انتخاب فارسی، مدل TinyASR فقط در حالت فارسی اجرا می‌شود و دیگر برچسب دوزبانه ندارد",
+        "مدل Shenava فقط به‌عنوان مدل فارسی نمایش داده می‌شود؛ حالت فارسی و انگلیسی همچنان از مدل TinyASR استفاده می‌کند"
+      ],
+      changesEn: [
+        "Clarified that recognition language and model selection are separate settings",
+        "Persian mode now uses the TinyASR model with Persian-only decoding and a clear label",
+        "Shenava is identified as Persian-only; Persian-English mode continues to use TinyASR"
+      ]
+    },
     {
       version: "1.1.0",
       date: "2026-12-25",
