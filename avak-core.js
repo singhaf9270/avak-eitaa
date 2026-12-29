@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.3") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.4") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -342,6 +342,23 @@
   }
 
   class WebModelManager {
+    async requestPersistentStorage() {
+      if (!navigator.storage) {
+        return { supported: false, persisted: false };
+      }
+      try {
+        let persisted = typeof navigator.storage.persisted === "function"
+          ? await navigator.storage.persisted()
+          : false;
+        if (!persisted && typeof navigator.storage.persist === "function") {
+          persisted = await navigator.storage.persist();
+        }
+        return { supported: true, persisted: !!persisted };
+      } catch {
+        return { supported: true, persisted: false };
+      }
+    }
+
     openDb(name = DB_NAME) {
       return new Promise((resolve, reject) => {
         const req = indexedDB.open(name, DB_VERSION);
@@ -463,6 +480,9 @@
       return data;
     }
     async loadAssetsForLang(lang, onProgress) {
+      // Ask the browser to protect the origin's IndexedDB model store from automatic eviction.
+      // Manual cleaner/app-data deletion can still remove browser storage.
+      const storageProtection = await this.requestPersistentStorage();
       const packKey = getModelKeyForLang(lang);
       const list = [TINYASR_ASSETS.wasm, TINYASR_ASSETS.vad, TINYASR_ASSETS[packKey]];
       const isFa = document.documentElement.lang === "fa" || document.documentElement.dir === "rtl";
@@ -495,7 +515,7 @@
       const [wasm, vad, model] = await Promise.all(
         list.map((desc) => this.ensureAsset(desc, report))
       );
-      return { wasm, vad, model, key: packKey };
+      return { wasm, vad, model, key: packKey, storageProtection };
     }
   }
 
@@ -1182,7 +1202,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.1.3",
+    version: "1.1.4",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
