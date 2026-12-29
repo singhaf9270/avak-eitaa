@@ -2,8 +2,24 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.3";
+  const VERSION = "1.1.4";
   const RELEASES = [
+    {
+      version: "1.1.4",
+      date: "2026-12-29",
+      titleFa: "حفاظت از مدل گفتار و بازیابی خودکار",
+      titleEn: "Speech Model Protection & Automatic Recovery",
+      changesFa: [
+        "درخواست ذخیره‌سازی پایدار برای کاهش احتمال حذف خودکار مدل گفتار",
+        "اگر فایل‌های موتور گفتار پس از پاک‌سازی حذف شده باشند، هنگام استفاده دوباره به‌صورت خودکار دانلود و بازسازی می‌شوند",
+        "نمایش روند دریافت مجدد مدل‌ها بدون نیاز به تهیه یا بازیابی دستی نسخه پشتیبان"
+      ],
+      changesEn: [
+        "Request persistent browser storage to reduce automatic eviction of speech models",
+        "Automatically redownload missing speech assets when the offline engine is used again",
+        "Show model recovery progress without requiring manual backup or restore"
+      ]
+    },
     {
       version: "1.1.3",
       date: "2026-12-25",
