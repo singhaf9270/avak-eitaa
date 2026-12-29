@@ -5,20 +5,17 @@ const CORE_SHELL = [
   "./manifest.json",
   "./icon.png",
   "./icon-192.png",
-  "./assets/index-DTAzLTwU.js",
-  "./assets/index-Bw0NYBt-.css",
-  "./avak-core.js",
-  "./avak-version.js",
-  "./avak-live-video.js",
-  "./avak-ui.css"
+  "./assets/index-DTAzLTwU.js?v=1.1.4",
+  "./assets/index-Bw0NYBt-.css?v=1.1.4",
+  "./avak-core.js?v=1.1.4",
+  "./avak-version.js?v=1.1.4",
+  "./avak-live-video.js?v=1.1.4",
+  "./avak-ui.css?v=1.1.4"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      // Install is completed only after the full local app shell is stored.
-      await cache.addAll(CORE_SHELL);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_SHELL))
   );
 });
 
@@ -67,7 +64,7 @@ self.addEventListener("fetch", (event) => {
         event.waitUntil(cache.put(request, response.clone()));
       }
       return response;
-    } catch (error) {
+    } catch {
       return cached || Response.error();
     }
   })());
