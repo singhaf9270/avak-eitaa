@@ -2,8 +2,24 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.3";
+  const VERSION = "1.1.4";
   const RELEASES = [
+    {
+      version: "1.1.4",
+      date: "2027-01-01",
+      titleFa: "ضبط صدای سیستم و به‌روزرسانی موتور گفتار",
+      titleEn: "System Audio Capture & TinyASR Asset Updates",
+      changesFa: [
+        "افزودن ضبط صدای تب، پنجره یا کل سیستم در مرورگرهای پشتیبانی‌شده",
+        "افزودن بررسی به‌روزرسانی فایل‌های موتور و مدل TinyASR",
+        "نمایش وضعیت به‌روزرسانی و حفظ فایل قبلی تا پایان دانلود موفق"
+      ],
+      changesEn: [
+        "Added tab, window, or system audio capture in supported browsers",
+        "Added update checks for TinyASR engine and language assets",
+        "Preserves previous cached assets until replacement downloads complete"
+      ]
+    },
     {
       version: "1.1.3",
       date: "2026-12-25",
