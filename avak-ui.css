@@ -948,3 +948,25 @@ html[dir="rtl"] .av-support-btn svg {
 .avak-update-install{flex:1;color:#fff;border-color:transparent!important;background:linear-gradient(135deg,#2563eb,#7c3aed)}
 .avak-update-install:disabled{opacity:.6;cursor:wait}
 @media(max-width:480px){.avak-update-dialog{padding:21px 18px;border-radius:19px}.avak-update-actions{flex-direction:column-reverse}.avak-update-actions button{width:100%}}
+
+
+/* Avak 1.1.4 — secondary actions for system audio and engine updates */
+.avak-secondary-action {
+  border: 1px solid var(--border-color, rgba(148,163,184,.35));
+  background: var(--background-secondary, rgba(148,163,184,.10));
+  color: var(--text-normal, inherit);
+  border-radius: 10px;
+  padding: 9px 13px;
+  min-height: 38px;
+  font: inherit;
+  font-size: .88rem;
+  cursor: pointer;
+  margin-inline-start: 8px;
+}
+.avak-secondary-action:hover { filter: brightness(1.08); }
+.avak-secondary-action:disabled { opacity: .55; cursor: wait; }
+.avak-model-update-action[data-update-available="true"] {
+  border-color: var(--interactive-accent, #3b82f6);
+  color: var(--interactive-accent, #3b82f6);
+  font-weight: 700;
+}
