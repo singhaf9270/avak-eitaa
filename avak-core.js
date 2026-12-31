@@ -1,5 +1,5 @@
 (() => {
-  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.3") return;
+  if (window.AvakWebCore && window.AvakWebCore.version === "1.1.4") return;
 
   const TARGET_SAMPLE_RATE = 16000;
   const DB_NAME = "avak-eitaa-offline-models";
@@ -429,9 +429,9 @@
       }
       throw lastErr;
     }
-    async ensureAsset(desc, onBytes) {
+    async ensureAsset(desc, onBytes, force = false, sourceSha = null) {
       const existing = await this.getRecord(desc.id);
-      if (existing && existing.data) {
+      if (!force && existing && existing.data) {
         onBytes?.(desc.approxBytes, desc.approxBytes, desc, true);
         return existing.data;
       }
@@ -459,8 +459,48 @@
       }
 
       const data = desc.gzipped ? await this.gunzip(raw) : raw.buffer;
-      await this.saveRecord({ id: desc.id, data });
+      await this.saveRecord({ id: desc.id, data, sourceSha });
       return data;
+    }
+    async getRemoteTree() {
+      const response = await this.fetchWithRetry("https://api.github.com/repos/dkaraush/tinyasr/git/trees/main?recursive=1", 1);
+      const payload = await response.json();
+      const map = new Map((payload.tree || []).filter((item) => item.type === "blob").map((item) => [item.path, item.sha]));
+      return map;
+    }
+    getAssetRepoPath(desc) {
+      const url = new URL(desc.url);
+      const parts = url.pathname.split("/").filter(Boolean);
+      return parts.slice(3).join("/");
+    }
+    async checkForUpdates(lang = "fa") {
+      const tree = await this.getRemoteTree();
+      const packKey = getModelKeyForLang(lang);
+      const list = [TINYASR_ASSETS.wasm, TINYASR_ASSETS.vad, TINYASR_ASSETS[packKey]];
+      const updates = [];
+      for (const desc of list) {
+        const remoteSha = tree.get(this.getAssetRepoPath(desc));
+        if (!remoteSha) continue;
+        const cached = await this.getRecord(desc.id);
+        if (cached && cached.sourceSha !== remoteSha) updates.push({ id: desc.id, label: desc.label, remoteSha });
+      }
+      return { available: updates.length > 0, updates };
+    }
+    async updateAssetsForLang(lang = "fa", onProgress) {
+      const tree = await this.getRemoteTree();
+      const packKey = getModelKeyForLang(lang);
+      const list = [TINYASR_ASSETS.wasm, TINYASR_ASSETS.vad, TINYASR_ASSETS[packKey]];
+      let updated = 0;
+      for (const desc of list) {
+        const remoteSha = tree.get(this.getAssetRepoPath(desc));
+        if (!remoteSha) throw new Error(`TinyASR asset not found upstream: ${desc.id}`);
+        const cached = await this.getRecord(desc.id);
+        if (!cached || cached.sourceSha !== remoteSha) {
+          await this.ensureAsset(desc, onProgress, true, remoteSha);
+          updated++;
+        }
+      }
+      return { updated };
     }
     async loadAssetsForLang(lang, onProgress) {
       const packKey = getModelKeyForLang(lang);
@@ -507,8 +547,8 @@
       this.node = null;
       this.active = false;
     }
-    async start(onChunk, onLevel) {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+    async start(onChunk, onLevel, sourceStream = null) {
+      this.stream = sourceStream || await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
         video: false,
       });
@@ -1182,7 +1222,7 @@
   }
 
   window.AvakWebCore = {
-    version: "1.1.3",
+    version: "1.1.4",
     WebModelManager,
     WebMicCapture,
     WebDecodedAudioFeeder,
