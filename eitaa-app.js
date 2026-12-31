@@ -65,7 +65,7 @@
     }
   };
 
-  async function startRecording() {
+  async function startRecording(sourceStream = null) {
     if (busy || recording) return;
     busy = true;
     toggleRecBtn.disabled = true;
@@ -91,7 +91,8 @@
         (rms) => {
           const lvl = Math.min(1, rms * 8);
           toggleRecBtn.style.setProperty("--avak-audio-level", lvl.toFixed(3));
-        }
+        },
+        sourceStream
       );
 
       recording = true;
@@ -128,6 +129,104 @@
       toggleRecBtn.disabled = false;
     }
   }
+
+  const systemAudioBtn = document.createElement("button");
+  systemAudioBtn.type = "button";
+  systemAudioBtn.className = "secondary";
+  systemAudioBtn.textContent = "ضبط صدای سیستم";
+  systemAudioBtn.title = "صدای تب، پنجره یا کل سیستم را دریافت و به متن تبدیل می‌کند";
+  toggleRecBtn.insertAdjacentElement("afterend", systemAudioBtn);
+
+  async function startSystemAudioRecording() {
+    if (recording) { await stopRecording(); return; }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setStatus("این مرورگر از دریافت صدای تب/سیستم پشتیبانی نمی‌کند.");
+      return;
+    }
+    let stream = null;
+    try {
+      // Must be called directly from the user's click so the browser can show its source picker.
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      const tracks = stream.getAudioTracks();
+      if (!tracks.length) {
+        stream.getTracks().forEach((track) => track.stop());
+        setStatus("منبع انتخاب‌شده صدای قابل دریافت ندارد. هنگام اشتراک‌گذاری، گزینه اشتراک صدا را فعال کنید.");
+        return;
+      }
+      await startRecording(stream);
+      if (!recording) stream.getTracks().forEach((track) => track.stop());
+    } catch (err) {
+      stream?.getTracks?.().forEach((track) => track.stop());
+      setStatus(`ضبط صدای سیستم شروع نشد: ${err?.message || err}`);
+    }
+  }
+
+  systemAudioBtn.addEventListener("click", () => {
+    if (recording) stopRecording();
+    else startSystemAudioRecording();
+  });
+
+  const modelUpdateBtn = document.createElement("button");
+  modelUpdateBtn.type = "button";
+  modelUpdateBtn.className = "secondary";
+  modelUpdateBtn.textContent = "بررسی به‌روزرسانی موتور";
+  modelUpdateBtn.style.marginInlineStart = "8px";
+  systemAudioBtn.insertAdjacentElement("afterend", modelUpdateBtn);
+
+  async function checkTinyAsrUpdates(showStatus = true) {
+    try {
+      const lang = (langSelect && langSelect.value) || "fa";
+      const result = await models.checkForUpdates(lang);
+      modelUpdateBtn.textContent = result.available ? "به‌روزرسانی موتور آماده است" : "موتور به‌روز است";
+      modelUpdateBtn.dataset.updateAvailable = result.available ? "true" : "false";
+      if (showStatus) setStatus(result.available
+        ? "نسخه جدید موتور یا مدل گفتار موجود است. برای نصب، دوباره دکمه به‌روزرسانی را بزنید."
+        : "موتور و مدل گفتار به‌روز هستند.");
+      return result;
+    } catch (err) {
+      if (showStatus) setStatus(`بررسی به‌روزرسانی ناموفق بود: ${err?.message || err}`);
+      return { available: false, error: err };
+    }
+  }
+
+  modelUpdateBtn.addEventListener("click", async () => {
+    if (recording || busy) {
+      setStatus("برای به‌روزرسانی ابتدا ضبط را متوقف کنید.");
+      return;
+    }
+    modelUpdateBtn.disabled = true;
+    try {
+      const result = await checkTinyAsrUpdates(false);
+      if (!result.available) {
+        setStatus(result.error ? "بررسی به‌روزرسانی ناموفق بود." : "موتور و مدل گفتار به‌روز هستند.");
+        return;
+      }
+      const accepted = window.confirm("نسخه جدید موتور یا مدل گفتار موجود است. فایل‌های لازم دانلود و جایگزین شوند؟ مدل قبلی تا پایان دانلود موفق حفظ می‌شود.");
+      if (!accepted) return;
+      asr.dispose();
+      setStatus("در حال دانلود و نصب به‌روزرسانی موتور و مدل فارسی…");
+      if (progressWrap) progressWrap.style.display = "flex";
+      const resultUpdate = await models.updateAssetsForLang((langSelect && langSelect.value) || "fa", ({ label, percent }) => {
+        if (progressLabel) progressLabel.textContent = `${label} (${percent}%)`;
+        if (progressBar) progressBar.value = percent;
+      });
+      if (progressWrap) progressWrap.style.display = "none";
+      setStatus(resultUpdate.updated
+        ? `به‌روزرسانی با موفقیت نصب شد (${resultUpdate.updated} فایل). برای شروع ضبط دوباره اقدام کنید.`
+        : "موتور و مدل گفتار از قبل به‌روز هستند.");
+      await checkTinyAsrUpdates(false);
+    } catch (err) {
+      if (progressWrap) progressWrap.style.display = "none";
+      setStatus(`به‌روزرسانی انجام نشد؛ نسخه قبلی حفظ شده است: ${err?.message || err}`);
+    } finally {
+      modelUpdateBtn.disabled = false;
+    }
+  });
+
+  checkTinyAsrUpdates(false);
+  setInterval(() => {
+    if (!document.hidden) checkTinyAsrUpdates(false);
+  }, 6 * 60 * 60 * 1000);
 
   toggleRecBtn.addEventListener("click", () => {
     if (recording) stopRecording();
