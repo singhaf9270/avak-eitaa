@@ -383,6 +383,7 @@
         id: record.id,
         sizeBytes: record.sizeBytes || (record.data ? record.data.byteLength : 0),
         savedAt: record.savedAt || Date.now(),
+        sourceSha: record.sourceSha || null,
         data: record.data,
       };
       const db = await this.openDb(DB_NAME);
