@@ -96,6 +96,7 @@
       );
 
       recording = true;
+      if (sourceStream && systemAudioBtn) systemAudioBtn.textContent = "توقف ضبط صدای سیستم";
       toggleRecBtn.textContent = "توقف ضبط";
       toggleRecBtn.className = "danger is-recording";
       setStatus("در حال شنیدن زنده…");
@@ -123,6 +124,7 @@
       if (interimText) interimText.textContent = "";
       toggleRecBtn.textContent = "شروع ضبط";
       toggleRecBtn.className = "primary";
+      if (systemAudioBtn) systemAudioBtn.textContent = "ضبط صدای سیستم";
       setStatus("متوقف شد");
     } finally {
       busy = false;
