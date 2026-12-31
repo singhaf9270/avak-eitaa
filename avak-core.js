@@ -437,6 +437,12 @@
         return existing.data;
       }
 
+      if (!sourceSha) {
+        try {
+          const tree = await this.getRemoteTree();
+          sourceSha = tree.get(this.getAssetRepoPath(desc)) || null;
+        } catch { /* Continue downloading even when GitHub's API is unavailable. */ }
+      }
       const res = await this.fetchWithRetry(desc.url, 2);
       const total = parseInt(res.headers.get("content-length") || "0", 10) || desc.approxBytes;
       let raw;
@@ -464,10 +470,17 @@
       return data;
     }
     async getRemoteTree() {
-      const response = await this.fetchWithRetry("https://api.github.com/repos/dkaraush/tinyasr/git/trees/main?recursive=1", 1);
-      const payload = await response.json();
-      const map = new Map((payload.tree || []).filter((item) => item.type === "blob").map((item) => [item.path, item.sha]));
-      return map;
+      if (this.remoteTreeCache && Date.now() - this.remoteTreeCachedAt < 600000) return this.remoteTreeCache;
+      if (this.remoteTreePromise) return this.remoteTreePromise;
+      this.remoteTreePromise = (async () => {
+        const response = await this.fetchWithRetry("https://api.github.com/repos/dkaraush/tinyasr/git/trees/main?recursive=1", 1);
+        const payload = await response.json();
+        const map = new Map((payload.tree || []).filter((item) => item.type === "blob").map((item) => [item.path, item.sha]));
+        this.remoteTreeCache = map;
+        this.remoteTreeCachedAt = Date.now();
+        return map;
+      })().finally(() => { this.remoteTreePromise = null; });
+      return this.remoteTreePromise;
     }
     getAssetRepoPath(desc) {
       const url = new URL(desc.url);
