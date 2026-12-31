@@ -132,7 +132,7 @@
 
   const systemAudioBtn = document.createElement("button");
   systemAudioBtn.type = "button";
-  systemAudioBtn.className = "secondary";
+  systemAudioBtn.className = "avak-secondary-action";
   systemAudioBtn.textContent = "ضبط صدای سیستم";
   systemAudioBtn.title = "صدای تب، پنجره یا کل سیستم را دریافت و به متن تبدیل می‌کند";
   toggleRecBtn.insertAdjacentElement("afterend", systemAudioBtn);
@@ -168,7 +168,7 @@
 
   const modelUpdateBtn = document.createElement("button");
   modelUpdateBtn.type = "button";
-  modelUpdateBtn.className = "secondary";
+  modelUpdateBtn.className = "avak-secondary-action avak-model-update-action";
   modelUpdateBtn.textContent = "بررسی به‌روزرسانی موتور";
   modelUpdateBtn.style.marginInlineStart = "8px";
   systemAudioBtn.insertAdjacentElement("afterend", modelUpdateBtn);
