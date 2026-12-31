@@ -471,6 +471,7 @@
     }
     getAssetRepoPath(desc) {
       const url = new URL(desc.url);
+      if (url.hostname !== "raw.githubusercontent.com") return "";
       const parts = url.pathname.split("/").filter(Boolean);
       return parts.slice(3).join("/");
     }
@@ -480,7 +481,9 @@
       const list = [TINYASR_ASSETS.wasm, TINYASR_ASSETS.vad, TINYASR_ASSETS[packKey]];
       const updates = [];
       for (const desc of list) {
-        const remoteSha = tree.get(this.getAssetRepoPath(desc));
+        const assetPath = this.getAssetRepoPath(desc);
+        if (!assetPath) continue;
+        const remoteSha = tree.get(assetPath);
         if (!remoteSha) continue;
         const cached = await this.getRecord(desc.id);
         if (cached && cached.sourceSha !== remoteSha) updates.push({ id: desc.id, label: desc.label, remoteSha });
@@ -493,8 +496,10 @@
       const list = [TINYASR_ASSETS.wasm, TINYASR_ASSETS.vad, TINYASR_ASSETS[packKey]];
       let updated = 0;
       for (const desc of list) {
-        const remoteSha = tree.get(this.getAssetRepoPath(desc));
-        if (!remoteSha) throw new Error(`TinyASR asset not found upstream: ${desc.id}`);
+        const assetPath = this.getAssetRepoPath(desc);
+        if (!assetPath) continue;
+        const remoteSha = tree.get(assetPath);
+        if (!remoteSha) continue;
         const cached = await this.getRecord(desc.id);
         if (!cached || cached.sourceSha !== remoteSha) {
           await this.ensureAsset(desc, onProgress, true, remoteSha);
