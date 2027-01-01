@@ -1,21 +1,16 @@
 {
   "version": "1.1.10",
   "date": "2027-01-01",
-  "titleFa": "رفع خطای نصب به‌روزرسانی",
-  "titleEn": "Fixed Update Installation",
+  "titleFa": "فعال‌سازی ضبط صدای تب در Chrome",
+  "titleEn": "Enable Chrome Tab Audio Capture",
   "changesFa": [
-    "رفع خطای زمان‌بندی در تشخیص آماده‌شدن نسخه جدید برای نصب",
-    "انتظار تا ثبت‌شدن سرویس‌ورکر جدید در وضعیت آماده نصب",
-    "نمایش کد خطای دقیق‌تر در صورت ناموفق‌بودن نصب"
+    "اتصال گزینه ضبط صدای سیستم به ورودی واقعی ضبط",
+    "ضبط صدای تب انتخاب‌شده بدون نیاز به میکروفون",
+    "نمایش راهنمای فعال‌سازی Share tab audio در Chrome"
   ],
   "changesEn": [
-    "Fixed a timing race while detecting the newly installed update",
-    "Waits until the new service worker is registered as waiting",
-    "Shows a more specific error code if installation fails"
-  ],
-  "releaseNotes": [
-    "رفع خطای زمان‌بندی در تشخیص آماده‌شدن نسخه جدید برای نصب",
-    "انتظار تا ثبت‌شدن سرویس‌ورکر جدید در وضعیت آماده نصب",
-    "نمایش کد خطای دقیق‌تر در صورت ناموفق‌بودن نصب"
+    "Connected the system audio setting to the actual recorder input",
+    "Record selected tab audio without requiring microphone access",
+    "Added guidance for enabling Share tab audio in Chrome"
   ]
 }
