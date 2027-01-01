@@ -970,3 +970,9 @@ html[dir="rtl"] .av-support-btn svg {
   color: var(--interactive-accent, #3b82f6);
   font-weight: 700;
 }
+
+/* Update check lives inside About > Release history, never floats over the app. */
+.av-release-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.avak-update-trigger.avak-update-inline{position:static;inset:auto;top:auto;z-index:auto;display:inline-flex;animation:none;box-shadow:none;padding:6px 10px;border-radius:9px;font-size:11px;white-space:nowrap}
+.avak-update-trigger.avak-update-inline:hover{filter:brightness(1.08)}
+@media(max-width:600px){.av-release-heading{align-items:flex-start;flex-wrap:wrap}.av-release-actions{margin-inline-start:auto}}
