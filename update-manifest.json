@@ -1,5 +1,5 @@
 {
-  "version": "1.1.7",
+  "version": "1.1.8",
   "date": "2027-01-01",
   "titleFa": "انتقال بررسی آپدیت به بخش درباره آواک",
   "titleEn": "Moved Update Check into the About Section",
@@ -12,5 +12,9 @@
     "Removed the floating update button from the main screen",
     "Moved the update check next to release history in the About section",
     "Kept manual update checks accessible without covering the app"
+  ],
+  "releaseNotes": [
+    "افزودن گزینه تنظیماتی برای فعال یا غیرفعال‌کردن ضبط صدای تب/سیستم؛ به‌صورت پیش‌فرض غیرفعال است.",
+    "ضبط معمولی میکروفون بدون تغییر باقی می‌ماند."
   ]
 }
