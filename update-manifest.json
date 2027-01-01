@@ -1,16 +1,16 @@
 {
-  "version": "1.1.6",
+  "version": "1.1.7",
   "date": "2027-01-01",
-  "titleFa": "رفع خطای نشست TinyASR و بازگرداندن حالت فارسی–انگلیسی",
-  "titleEn": "Fixed TinyASR Sessions and Restored Persian–English Mode",
+  "titleFa": "انتقال بررسی آپدیت به بخش درباره آواک",
+  "titleEn": "Moved Update Check into the About Section",
   "changesFa": [
-    "اصلاح فراخوانی API جدید TinyASR هنگام ساخت نشست تشخیص گفتار",
-    "حفظ گزینه فارسی–انگلیسی و ارسال کد زبان معتبر به موتور برای تشخیص گفتار ترکیبی",
-    "نمایش پیام خطای واقعی موتور به‌جای خطای عمومی هنگام ناموفق بودن ساخت نشست"
+    "حذف دکمه شناور از روی صفحه اصلی",
+    "انتقال بررسی نسخه به کنار عنوان سوابق انتشار در بخش درباره آواک",
+    "حفظ دسترسی به بررسی دستی آپدیت بدون اشغال فضای صفحه"
   ],
   "changesEn": [
-    "Updated TinyASR session creation to match the current API",
-    "Preserved Persian–English mode and passed a valid language code for mixed-language recognition",
-    "Shows the engine error message when session creation fails"
+    "Removed the floating update button from the main screen",
+    "Moved the update check next to release history in the About section",
+    "Kept manual update checks accessible without covering the app"
   ]
 }
