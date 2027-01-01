@@ -2,20 +2,20 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.8";
+  const VERSION = "1.1.9";
   const RELEASES = [
     {
-      version: "1.1.8",
+      version: "1.1.9",
       date: "2027-01-01",
-      titleFa: "بهبود مسیر به‌روزرسانی و انتقال بررسی نسخه",
-      titleEn: "Improved Update Flow and Moved Version Check",
+      titleFa: "رفع خطای نصب به‌روزرسانی",
+      titleEn: "Fixed Update Installation",
       changesFa: [
         "حذف دکمه شناور از صفحه اصلی و انتقال بررسی دستی به کنار عنوان سوابق انتشار",
-        "بهبود تشخیص آماده‌شدن نسخه جدید برای نصب و جلوگیری از گیرکردن روند به‌روزرسانی"
+        "رفع خطای تشخیص زودهنگام نصب سرویس‌ورکر و انتظار تا آماده‌شدن نسخه جدید"
       ],
       changesEn: [
         "Removed the floating button and moved manual update checks beside release history",
-        "Improved detection of the newly installed service worker to prevent update hangs"
+        "Fixed an early service-worker installation race and wait until the new worker is ready"
       ]
     },
     {
@@ -371,39 +371,65 @@
       }catch(_){if(manual){trigger.querySelector(".avak-update-label").textContent=w.checkFailed;setTimeout(()=>{if(!latest&&!checking)trigger.querySelector(".avak-update-label").textContent=w.update;},2600);}return null;}finally{checking=false;}
     }
     async function install(){
-      if(installing)return;installing=true;const btn=$(".avak-update-install");btn.disabled=true;status(w.preparing);
-      let waitTimer=null, pollTimer=null;
+      if(installing)return;
+      installing=true;
+      const btn=$(".avak-update-install");
+      btn.disabled=true;
+      status(w.preparing);
+      let waitTimer=null,pollTimer=null,foundHandler=null;
       try{
         if(!("serviceWorker"in navigator))throw Error("unsupported");
         registration=registration||await navigator.serviceWorker.getRegistration();
-        if(!registration)throw Error("no registration");
-        await Promise.race([registration.update(),new Promise((_,reject)=>setTimeout(()=>reject(Error("update-check-timeout")),15000))]);
+        if(!registration)throw Error("no-registration");
+        await Promise.race([
+          registration.update(),
+          new Promise((_,reject)=>setTimeout(()=>reject(Error("update-check-timeout")),20000))
+        ]);
         if(!registration.waiting){
           await new Promise((resolve,reject)=>{
             let settled=false;
-            const finish=(err)=>{if(settled)return;settled=true;clearTimeout(waitTimer);clearInterval(pollTimer);registration.removeEventListener("updatefound",onUpdateFound);err?reject(err):resolve();};
+            const cleanup=()=>{
+              clearTimeout(waitTimer);
+              clearInterval(pollTimer);
+              if(foundHandler)registration.removeEventListener("updatefound",foundHandler);
+            };
+            const finish=(err)=>{
+              if(settled)return;
+              settled=true;
+              cleanup();
+              err?reject(err):resolve();
+            };
             const inspect=()=>{
+              // Do not finish merely because installing.state is "installed":
+              // registration.waiting can become available just after that event.
               if(registration.waiting){finish();return;}
               const worker=registration.installing;
-              if(worker&&worker.state==="installed"){finish();return;}
+              if(worker&&worker.state==="redundant")finish(Error("worker-install-failed"));
             };
-            const onUpdateFound=()=>{const worker=registration.installing;if(worker)worker.addEventListener("statechange",inspect);inspect();};
-            waitTimer=setTimeout(()=>finish(Error("worker-install-timeout")),30000);
-            pollTimer=setInterval(inspect,250);
-            registration.addEventListener("updatefound",onUpdateFound);
+            foundHandler=()=>{
+              const worker=registration.installing;
+              if(worker)worker.addEventListener("statechange",inspect);
+              inspect();
+            };
+            waitTimer=setTimeout(()=>finish(Error("worker-install-timeout")),45000);
+            pollTimer=setInterval(inspect,200);
+            registration.addEventListener("updatefound",foundHandler);
             if(registration.installing)registration.installing.addEventListener("statechange",inspect);
             inspect();
           });
         }
         const waiting=registration.waiting;
-        if(!waiting)throw Error("no waiting worker");
+        if(!waiting)throw Error("no-waiting-worker");
         const changed=new Promise(resolve=>navigator.serviceWorker.addEventListener("controllerchange",resolve,{once:true}));
-        waiting.postMessage({type:"SKIP_WAITING"});status(w.installed);
-        await Promise.race([changed,new Promise(resolve=>setTimeout(resolve,12000))]);location.reload();
+        waiting.postMessage({type:"SKIP_WAITING"});
+        status(w.installed);
+        await Promise.race([changed,new Promise(resolve=>setTimeout(resolve,15000))]);
+        location.reload();
       }catch(err){
-        installing=false;btn.disabled=false;
-        const reason=err&&err.message==="worker-install-timeout"?w.error:w.error;
-        status(reason,true);
+        installing=false;
+        btn.disabled=false;
+        const code=err&&err.message?err.message:"unknown";
+        status(w.error+" ("+code+")",true);
       }
     }
     trigger.addEventListener("click",async()=>{if(latest){overlay.hidden=false;return;}await check(true);if(latest)overlay.hidden=false;});
