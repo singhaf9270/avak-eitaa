@@ -2,8 +2,22 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.7";
+  const VERSION = "1.1.8";
   const RELEASES = [
+    {
+      version: "1.1.8",
+      date: "2027-01-01",
+      titleFa: "بهبود مسیر به‌روزرسانی و انتقال بررسی نسخه",
+      titleEn: "Improved Update Flow and Moved Version Check",
+      changesFa: [
+        "حذف دکمه شناور از صفحه اصلی و انتقال بررسی دستی به کنار عنوان سوابق انتشار",
+        "بهبود تشخیص آماده‌شدن نسخه جدید برای نصب و جلوگیری از گیرکردن روند به‌روزرسانی"
+      ],
+      changesEn: [
+        "Removed the floating button and moved manual update checks beside release history",
+        "Improved detection of the newly installed service worker to prevent update hangs"
+      ]
+    },
     {
       version: "1.1.7",
       date: "2027-01-01",
@@ -358,26 +372,39 @@
     }
     async function install(){
       if(installing)return;installing=true;const btn=$(".avak-update-install");btn.disabled=true;status(w.preparing);
+      let waitTimer=null, pollTimer=null;
       try{
         if(!("serviceWorker"in navigator))throw Error("unsupported");
         registration=registration||await navigator.serviceWorker.getRegistration();
         if(!registration)throw Error("no registration");
+        await Promise.race([registration.update(),new Promise((_,reject)=>setTimeout(()=>reject(Error("update-check-timeout")),15000))]);
         if(!registration.waiting){
-          await registration.update();
-          if(!registration.waiting){
-            await new Promise((resolve,reject)=>{
-              const timeout=setTimeout(()=>reject(Error("timeout")),30000);
-              const done=()=>{if(registration.waiting){clearTimeout(timeout);registration.removeEventListener("updatefound",found);resolve();}};
-              const found=()=>{const worker=registration.installing;if(worker)worker.addEventListener("statechange",done);};
-              registration.addEventListener("updatefound",found);if(registration.installing)registration.installing.addEventListener("statechange",done);done();
-            });
-          }
+          await new Promise((resolve,reject)=>{
+            let settled=false;
+            const finish=(err)=>{if(settled)return;settled=true;clearTimeout(waitTimer);clearInterval(pollTimer);registration.removeEventListener("updatefound",onUpdateFound);err?reject(err):resolve();};
+            const inspect=()=>{
+              if(registration.waiting){finish();return;}
+              const worker=registration.installing;
+              if(worker&&worker.state==="installed"){finish();return;}
+            };
+            const onUpdateFound=()=>{const worker=registration.installing;if(worker)worker.addEventListener("statechange",inspect);inspect();};
+            waitTimer=setTimeout(()=>finish(Error("worker-install-timeout")),30000);
+            pollTimer=setInterval(inspect,250);
+            registration.addEventListener("updatefound",onUpdateFound);
+            if(registration.installing)registration.installing.addEventListener("statechange",inspect);
+            inspect();
+          });
         }
-        const waiting=registration.waiting;if(!waiting)throw Error("no waiting worker");
+        const waiting=registration.waiting;
+        if(!waiting)throw Error("no waiting worker");
         const changed=new Promise(resolve=>navigator.serviceWorker.addEventListener("controllerchange",resolve,{once:true}));
         waiting.postMessage({type:"SKIP_WAITING"});status(w.installed);
         await Promise.race([changed,new Promise(resolve=>setTimeout(resolve,12000))]);location.reload();
-      }catch(_){installing=false;btn.disabled=false;status(w.error,true);}
+      }catch(err){
+        installing=false;btn.disabled=false;
+        const reason=err&&err.message==="worker-install-timeout"?w.error:w.error;
+        status(reason,true);
+      }
     }
     trigger.addEventListener("click",async()=>{if(latest){overlay.hidden=false;return;}await check(true);if(latest)overlay.hidden=false;});
     $(".avak-update-close").addEventListener("click",close);$(".avak-update-later").addEventListener("click",close);
