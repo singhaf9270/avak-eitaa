@@ -1,16 +1,16 @@
 {
-  "version": "1.1.5",
+  "version": "1.1.6",
   "date": "2027-01-01",
-  "titleFa": "اعلان و بررسی دستی به‌روزرسانی",
-  "titleEn": "Update Notifications & Manual Checks",
+  "titleFa": "رفع خطای نشست TinyASR و بازگرداندن حالت فارسی–انگلیسی",
+  "titleEn": "Fixed TinyASR Sessions and Restored Persian–English Mode",
   "changesFa": [
-    "نمایش اعلان ظریف هنگام انتشار نسخه جدید آواک",
-    "افزودن دکمه بررسی آپدیت در هر زمان",
-    "نمایش تغییرات و نصب نسخه جدید از همان پنجره"
+    "اصلاح فراخوانی API جدید TinyASR هنگام ساخت نشست تشخیص گفتار",
+    "حفظ گزینه فارسی–انگلیسی و ارسال کد زبان معتبر به موتور برای تشخیص گفتار ترکیبی",
+    "نمایش پیام خطای واقعی موتور به‌جای خطای عمومی هنگام ناموفق بودن ساخت نشست"
   ],
   "changesEn": [
-    "Subtle in-app notification when a new Avak version is released",
-    "Manual update check available at any time",
-    "Review changes and install the new version from the same dialog"
+    "Updated TinyASR session creation to match the current API",
+    "Preserved Persian–English mode and passed a valid language code for mixed-language recognition",
+    "Shows the engine error message when session creation fails"
   ]
 }
