@@ -1,16 +1,16 @@
 {
-  "version": "1.1.4",
+  "version": "1.1.5",
   "date": "2027-01-01",
-  "titleFa": "ضبط صدای سیستم و به‌روزرسانی موتور گفتار",
-  "titleEn": "System Audio Capture & TinyASR Asset Updates",
+  "titleFa": "اعلان و بررسی دستی به‌روزرسانی",
+  "titleEn": "Update Notifications & Manual Checks",
   "changesFa": [
-    "افزودن ضبط صدای تب، پنجره یا کل سیستم در مرورگرهای پشتیبانی‌شده",
-    "افزودن بررسی به‌روزرسانی فایل‌های موتور و مدل TinyASR",
-    "نمایش وضعیت به‌روزرسانی و حفظ فایل قبلی تا پایان دانلود موفق"
+    "نمایش اعلان ظریف هنگام انتشار نسخه جدید آواک",
+    "افزودن دکمه بررسی آپدیت در هر زمان",
+    "نمایش تغییرات و نصب نسخه جدید از همان پنجره"
   ],
   "changesEn": [
-    "Added tab, window, or system audio capture in supported browsers",
-    "Added update checks for TinyASR engine and language assets",
-    "Preserves previous cached assets until replacement downloads complete"
+    "Subtle in-app notification when a new Avak version is released",
+    "Manual update check available at any time",
+    "Review changes and install the new version from the same dialog"
   ]
 }
