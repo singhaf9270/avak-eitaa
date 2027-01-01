@@ -137,6 +137,16 @@
   systemAudioBtn.className = "avak-secondary-action";
   systemAudioBtn.textContent = "ضبط صدای سیستم";
   systemAudioBtn.title = "صدای تب، پنجره یا کل سیستم را دریافت و به متن تبدیل می‌کند";
+  function isSystemAudioCaptureEnabled() {
+    try {
+      const settings = JSON.parse(localStorage.getItem("avak_eitaa_pro_settings_v2") || "{}");
+      return settings.enableSystemAudioCapture === true;
+    } catch (_) { return false; }
+  }
+  systemAudioBtn.hidden = !isSystemAudioCaptureEnabled();
+  window.addEventListener("storage", (event) => {
+    if (event.key === "avak_eitaa_pro_settings_v2") systemAudioBtn.hidden = !isSystemAudioCaptureEnabled();
+  });
   toggleRecBtn.insertAdjacentElement("afterend", systemAudioBtn);
 
   async function startSystemAudioRecording() {
