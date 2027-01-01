@@ -110,7 +110,7 @@
     onProgress?.(item.id);
   }
 
-  let card, statusEl, action, pending = [], checking = false, downloading = false, ready = false;
+  let card, statusEl, action, pending = [], checking = false, downloading = false, ready = false, mode = "check";
   function mount() {
     if (card?.isConnected) return;
     const about = document.querySelector(".av-about-card");
@@ -124,8 +124,8 @@
     const reload = card.querySelectorAll("button")[1];
     action.textContent = t().checking;
     action.addEventListener("click", async () => {
-      if (downloading || checking) return;
-      if (ready) return;
+      if (downloading || checking || ready) return;
+      if (mode === "check") { await check(); return; }
       downloading = true;
       action.disabled = true;
       statusEl.textContent = t().downloading;
@@ -162,17 +162,21 @@
         statusEl.textContent = t().available + " (" + pending.length + ")";
         action.textContent = t().download;
         action.hidden = false;
+        action.disabled = false;
+        mode = "download";
       } else {
         statusEl.textContent = t().current;
         action.textContent = fa() ? "بررسی دوباره" : "Check again";
         action.hidden = false;
-        action.onclick = async () => { action.onclick = null; statusEl.textContent = t().checking; await check(); };
+        action.disabled = false;
+        mode = "check";
       }
     } catch (_) {
       statusEl.textContent = t().failed;
       action.textContent = fa() ? "تلاش دوباره" : "Try again";
       action.hidden = false;
-      action.onclick = async () => { action.onclick = null; await check(); };
+      action.disabled = false;
+      mode = "check";
     } finally { checking = false; }
   }
 
