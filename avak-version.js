@@ -2,8 +2,9 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.9";
+  const VERSION = "1.1.10";
   const RELEASES = [
+    { version:"1.1.10", date:"2027-01-01", titleFa:"فعال‌سازی ضبط صدای تب در Chrome", titleEn:"Enable Chrome Tab Audio Capture", changesFa:["اتصال گزینه ضبط صدای سیستم به ورودی واقعی ضبط","ضبط صدای تب انتخاب‌شده بدون نیاز به میکروفون","نمایش راهنمای فعال‌سازی Share tab audio در Chrome"], changesEn:["Connected the system audio setting to the actual recorder input","Record selected tab audio without requiring microphone access","Added guidance for enabling Share tab audio in Chrome"] },
     {
       version: "1.1.9",
       date: "2027-01-01",
