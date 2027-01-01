@@ -298,7 +298,7 @@
       error:"Update failed. Check your connection and try again."
     };
     const trigger=document.createElement("button");
-    trigger.id="avak-update-trigger";trigger.type="button";trigger.className="avak-update-trigger";trigger.hidden=true;
+    trigger.id="avak-update-trigger";trigger.type="button";trigger.className="avak-update-trigger";trigger.hidden=false;
     trigger.innerHTML='<span class="avak-update-dot"></span><span class="avak-update-label"></span>';
     trigger.querySelector(".avak-update-label").textContent=w.update;
     document.body.appendChild(trigger);
@@ -333,9 +333,9 @@
         const r=await fetch("./update-manifest.json?check="+Date.now(),{cache:"no-store"});
         if(!r.ok)throw Error("manifest");const d=await r.json();
         if(d.version&&cmp(d.version,VERSION)>0){show(d);if(registration)await registration.update().catch(()=>{});}
-        else{latest=null;trigger.hidden=false;trigger.querySelector(".avak-update-label").textContent=w.currentVersion;if(manual){status(w.currentVersion);overlay.hidden=false;setTimeout(()=>{if(!latest)overlay.hidden=true;},1700);}}
+        else{latest=null;trigger.hidden=false;if(manual){trigger.querySelector(".avak-update-label").textContent=w.currentVersion;setTimeout(()=>{if(!latest&&!checking)trigger.querySelector(".avak-update-label").textContent=w.update;},1800);}}
         return latest;
-      }catch(_){if(manual){trigger.querySelector(".avak-update-label").textContent=w.checkFailed;status(w.checkFailed,true);overlay.hidden=false;}return null;}finally{checking=false;}
+      }catch(_){if(manual){trigger.querySelector(".avak-update-label").textContent=w.checkFailed;setTimeout(()=>{if(!latest&&!checking)trigger.querySelector(".avak-update-label").textContent=w.update;},2600);}return null;}finally{checking=false;}
     }
     async function install(){
       if(installing)return;installing=true;const btn=$(".avak-update-install");btn.disabled=true;status(w.preparing);
