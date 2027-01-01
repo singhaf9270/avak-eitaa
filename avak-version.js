@@ -2,8 +2,24 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.5";
+  const VERSION = "1.1.6";
   const RELEASES = [
+    {
+      version: "1.1.6",
+      date: "2027-01-01",
+      titleFa: "رفع خطای نشست TinyASR و بازگرداندن حالت فارسی–انگلیسی",
+      titleEn: "Fixed TinyASR Sessions and Restored Persian–English Mode",
+      changesFa: [
+        "اصلاح فراخوانی API جدید TinyASR هنگام ساخت نشست تشخیص گفتار",
+        "حفظ گزینه فارسی–انگلیسی و ارسال کد زبان معتبر به موتور؛ مدل دوزبانه می‌تواند واژه‌های انگلیسی را در گفتار فارسی تشخیص دهد",
+        "نمایش پیام خطای واقعی موتور به‌جای خطای عمومی هنگام ناموفق بودن ساخت نشست"
+      ],
+      changesEn: [
+        "Updated TinyASR session creation to match the current API",
+        "Preserved Persian–English mode and passed a valid language code for mixed-language recognition",
+        "Shows the engine error message when session creation fails"
+      ]
+    },
     {
       version: "1.1.5",
       date: "2027-01-01",
