@@ -2,22 +2,22 @@
   if (window.__avakVersionAbout) return;
   window.__avakVersionAbout = true;
 
-  const VERSION = "1.1.6";
+  const VERSION = "1.1.7";
   const RELEASES = [
     {
-      version: "1.1.6",
+      version: "1.1.7",
       date: "2027-01-01",
-      titleFa: "رفع خطای نشست TinyASR و بازگرداندن حالت فارسی–انگلیسی",
-      titleEn: "Fixed TinyASR Sessions and Restored Persian–English Mode",
+      titleFa: "انتقال بررسی آپدیت به بخش درباره آواک",
+      titleEn: "Moved Update Check into the About Section",
       changesFa: [
-        "اصلاح فراخوانی API جدید TinyASR هنگام ساخت نشست تشخیص گفتار",
-        "حفظ گزینه فارسی–انگلیسی و ارسال کد زبان معتبر به موتور؛ مدل دوزبانه می‌تواند واژه‌های انگلیسی را در گفتار فارسی تشخیص دهد",
-        "نمایش پیام خطای واقعی موتور به‌جای خطای عمومی هنگام ناموفق بودن ساخت نشست"
+        "حذف دکمه شناور از روی صفحه اصلی",
+        "انتقال بررسی نسخه به کنار عنوان سوابق انتشار در بخش درباره آواک",
+        "حفظ دسترسی به بررسی دستی آپدیت بدون اشغال فضای صفحه"
       ],
       changesEn: [
-        "Updated TinyASR session creation to match the current API",
-        "Preserved Persian–English mode and passed a valid language code for mixed-language recognition",
-        "Shows the engine error message when session creation fails"
+        "Removed the floating update button from the main screen",
+        "Moved the update check next to release history in the About section",
+        "Kept manual update checks accessible without covering the app"
       ]
     },
     {
@@ -317,7 +317,10 @@
     trigger.id="avak-update-trigger";trigger.type="button";trigger.className="avak-update-trigger";trigger.hidden=false;
     trigger.innerHTML='<span class="avak-update-dot"></span><span class="avak-update-label"></span>';
     trigger.querySelector(".avak-update-label").textContent=w.update;
-    document.body.appendChild(trigger);
+    const aboutCard = document.querySelector(".av-about-card");
+    (aboutCard || document.body).appendChild(trigger);
+    trigger.classList.add("avak-update-inline");
+
 
     const overlay=document.createElement("div");overlay.className="avak-update-overlay";overlay.hidden=true;
     overlay.innerHTML=`<section class="avak-update-dialog" role="dialog" aria-modal="true" aria-labelledby="avak-update-title">
@@ -402,6 +405,17 @@
     setTimeout(() => {
       verQueued = false;
       addHistory();
+      const trigger = document.getElementById("avak-update-trigger");
+      const heading = document.querySelector(".av-release-heading");
+      if (trigger && heading && trigger.parentElement !== heading) {
+        let actions = heading.querySelector(".av-release-actions");
+        if (!actions) {
+          actions = document.createElement("div");
+          actions.className = "av-release-actions";
+          heading.appendChild(actions);
+        }
+        actions.appendChild(trigger);
+      }
     }, 120);
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
